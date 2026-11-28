@@ -19,6 +19,7 @@ import { PortableImportWizard } from './PortableImportWizard';
 import { CoverCropEditor } from './CoverCropEditor';
 import type { ImportReport } from '../infrastructure/portable';
 import { exportLibrary, exportMonster } from '../portable/package-export';
+import { errorMessage } from './error-message';
 import type { Add2EMonster } from '../generated/add2e-monster';
 import type { ShadowlordsMonster } from '../generated/shadowlords3e-monster';
 import './app.css';
@@ -27,14 +28,6 @@ type Page = 'libraries' | 'trash' | 'detail';
 type PortableImportMode = 'library' | 'monster';
 type Draft = { name: string; systemCode: SystemCode; imageDataUrl: string | null; cropX: number; cropY: number; removeImage: boolean };
 const emptyDraft: Draft = { name: '', systemCode: 'add2e', imageDataUrl: null, cropX: 50, cropY: 50, removeImage: false };
-
-function errorMessage(error: unknown): string {
-  if (error && typeof error === 'object' && 'message' in error && typeof error.message === 'string') {
-    const correlationId = 'correlationId' in error && typeof error.correlationId === 'string' ? error.correlationId : null;
-    return correlationId ? `${error.message} (código ${correlationId})` : error.message;
-  }
-  return 'Não foi possível concluir a operação. Tente novamente.';
-}
 
 function App() {
   const [runtime, setRuntime] = useState<RuntimeInfo | null>(null);

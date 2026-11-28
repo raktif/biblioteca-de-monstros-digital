@@ -1,4 +1,5 @@
-﻿import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { errorMessage } from './error-message';
 import { cancelImport, importPackageBatch, inspectPackage, type ImportInspection, type ImportProgress, type ImportReport } from '../infrastructure/portable';
 import { buildRenamePreview, phaseLabels } from '../portable/ui-model';
 
@@ -58,7 +59,7 @@ export function PortableImportWizard({ mode, targetLibraryId, onCancel, onComple
       for (const id of plansRef.current) void cancelImport(id);
       plansRef.current = [];
       setPackages((current) => current.map((item) => ({ id: item.id, file: item.file, selected: item.selected, ...(!item.file.name.toLowerCase().endsWith('.zip') ? { error: 'O arquivo não tem extensão .zip.' } : {}) })));
-      setError((reason as { message?: string })?.message ?? 'A importação falhou. Nenhum pacote do lote foi mantido.');
+      setError(errorMessage(reason, 'A importação falhou. Nenhum pacote do lote foi mantido.'));
       setProgress(null);
     } finally { setBusy(false); }
   }

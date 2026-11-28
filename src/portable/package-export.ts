@@ -21,7 +21,8 @@ function parseDataUrl(value: string): { mediaType: string; bytes: Uint8Array } {
 
 async function imageDimensions(dataUrl: string): Promise<{ width: number; height: number }> {
   if (typeof createImageBitmap !== 'function') throw new Error('Não foi possível determinar as dimensões da imagem para exportação.');
-  const bitmap = await createImageBitmap(await (await fetch(dataUrl)).blob());
+  const image = parseDataUrl(dataUrl);
+  const bitmap = await createImageBitmap(new Blob([Uint8Array.from(image.bytes)], { type: image.mediaType }));
   const result = { width: bitmap.width, height: bitmap.height };
   bitmap.close();
   return result;

@@ -1,4 +1,5 @@
 import { useRef, useState, type PointerEvent, type CSSProperties, type KeyboardEvent } from 'react';
+import { errorMessage } from './error-message';
 
 type Props = {
   image: string;
@@ -60,7 +61,7 @@ export function CoverCropEditor({ image, aspectRatio, cropX: initialX, cropY: in
   async function save() {
     setSaving(true); setError('');
     try { await onSave(cropX, cropY); }
-    catch (reason) { setError(reason instanceof Error ? reason.message : 'Não foi possível salvar o recorte.'); setSaving(false); }
+    catch (reason) { setError(errorMessage(reason, 'Não foi possível salvar o recorte.')); setSaving(false); }
   }
 
   return <div className="crop-editor-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget && !saving) onCancel(); }}>
