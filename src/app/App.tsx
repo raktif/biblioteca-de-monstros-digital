@@ -18,8 +18,9 @@ import { MonsterBrowser } from './MonsterBrowser';
 import { PortableImportWizard } from './PortableImportWizard';
 import { CoverCropEditor } from './CoverCropEditor';
 import type { ImportReport } from '../infrastructure/portable';
-import { exportLibrary, exportMonster } from '../portable/package-export';
+import { exportLibrary, exportMonster, type ExportProgress } from '../portable/package-export';
 import { errorMessage } from './error-message';
+import { OperationProgressDialog } from './OperationProgressDialog';
 import type { Add2EMonster } from '../generated/add2e-monster';
 import type { ShadowlordsMonster } from '../generated/shadowlords3e-monster';
 import './app.css';
@@ -54,6 +55,7 @@ function App() {
   const [cropEditorOpen, setCropEditorOpen] = useState(false);
   const [cropAspectRatio, setCropAspectRatio] = useState(5);
   const [portableImportMode, setPortableImportMode] = useState<PortableImportMode | null>(null);
+  const [exportProgress, setExportProgress] = useState<ExportProgress | null>(null);
   const monsterListRequest = useRef(0);
 
   const refresh = useCallback(async () => {
@@ -226,14 +228,22 @@ function App() {
   async function exportSelectedLibrary() {
     if (!selected) return;
     setError('');
-    try { const filename = await exportLibrary(selected.id); if (filename) setNotice(`Pacote da biblioteca salvo como “${filename}”.`); }
-    catch (reason) { setError(errorMessage(reason)); }
+    setExportProgress({ completed: 0, total: selected.totalMonsterCount, currentMonsterName: null, message: 'Preparando exportação' });
+    try {
+      const filename = await exportLibrary(selected.id, setExportProgress);
+      if (filename) setNotice(`Pacote da biblioteca salvo como “${filename}”.`);
+    } catch (reason) { setError(errorMessage(reason)); }
+    finally { setExportProgress(null); }
   }
 
   async function exportMonsterById(id: string, name: string) {
     setError('');
-    try { const filename = await exportMonster(id); if (filename) setNotice(`Pacote do monstro “${name}” salvo como “${filename}”.`); }
-    catch (reason) { setError(errorMessage(reason)); }
+    setExportProgress({ completed: 0, total: 1, currentMonsterName: name, message: 'Preparando exportação' });
+    try {
+      const filename = await exportMonster(id, setExportProgress);
+      if (filename) setNotice(`Pacote do monstro “${name}” salvo como “${filename}”.`);
+    } catch (reason) { setError(errorMessage(reason)); }
+    finally { setExportProgress(null); }
   }
 
   if (busy && !runtime && !error) return <main className="loading" role="status">Preparando sua biblioteca…</main>;
@@ -294,6 +304,7 @@ function App() {
     {pendingClose && <div className="modal-backdrop"><section className="dialog small-dialog" role="alertdialog" aria-modal="true" aria-labelledby="unsaved-title"><h2 id="unsaved-title">Alterações não salvas</h2><p>Deseja salvar as alterações antes de sair?</p><div className="dialog-actions"><button className="secondary-button" onClick={() => void closeEditor('continue')}>Continuar editando</button><button className="danger-button" onClick={() => void closeEditor('discard')}>Descartar</button><button className="primary-button" onClick={() => void closeEditor('save')}>Salvar</button></div></section></div>}
 
     {portableImportMode && <div className="modal-backdrop"><PortableImportWizard mode={portableImportMode} targetLibraryId={portableImportMode === 'monster' ? selected?.id : undefined} onCancel={() => setPortableImportMode(null)} onCompleted={completePortableImport} /></div>}
+    {exportProgress && <OperationProgressDialog operation="exportação" currentMonsterName={exportProgress.currentMonsterName} completed={exportProgress.completed} total={exportProgress.total} message={exportProgress.message} />}
     {cropEditorOpen && selected?.imageDataUrl && <CoverCropEditor image={selected.imageDataUrl} aspectRatio={cropAspectRatio} cropX={selected.cropX} cropY={selected.cropY} onCancel={() => setCropEditorOpen(false)} onSave={saveCoverCrop} />}
 
     {page === 'trash' && selected && <div className="modal-backdrop"><section className="dialog small-dialog" role="alertdialog" aria-modal="true" aria-labelledby="delete-title"><button className="dialog-close" onClick={() => setSelected(null)} aria-label="Fechar">×</button><p className="kicker">AÇÃO IRREVERSÍVEL</p><h2 id="delete-title">Excluir biblioteca?</h2><p>Imagens e dados de <strong>{selected.name}</strong> serão removidos definitivamente. Digite o nome exato para confirmar.</p><label>Nome da biblioteca<input autoFocus value={deleteName} onChange={(event) => setDeleteName(event.target.value)} /></label>{error && <p className="form-error" role="alert">{error}</p>}<div className="dialog-actions"><button className="secondary-button" onClick={() => { setSelected(null); setError(''); }}>Cancelar</button><button className="danger-button" disabled={deleteName !== selected.name || busy} onClick={() => void permanentlyDelete(selected)}>Excluir definitivamente</button></div></section></div>}

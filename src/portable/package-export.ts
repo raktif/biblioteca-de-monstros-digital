@@ -1,4 +1,4 @@
-import { zipSync } from 'fflate';
+import { zip } from 'fflate';
 import type { Library } from '../infrastructure/libraries';
 import { getMonster, listMonsters, type MonsterRecord } from '../infrastructure/monsters';
 import { listLibraries } from '../infrastructure/libraries';
@@ -7,6 +7,8 @@ import { mapLibrary, mapMonster } from './mappers';
 import type { PortableImageRef, PortableManifest } from './types';
 
 type FileEntry = { path: string; role: PortableManifest['files'][number]['role']; mediaType: string; bytes: Uint8Array };
+export type ExportProgress = { completed: number; total: number; currentMonsterName: string | null; message: string };
+type ProgressCallback = (progress: ExportProgress) => void;
 
 function encodeJson(value: unknown): Uint8Array {
   return new TextEncoder().encode(`${JSON.stringify(value, null, 2)}\n`);
@@ -39,17 +41,19 @@ async function sha256(bytes: Uint8Array): Promise<string> {
   return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, '0')).join('');
 }
 
-async function packageBytes(kind: 'library' | 'monster', systemCode: Library['systemCode'], entries: FileEntry[], monsters: MonsterRecord[], libraryCount: number): Promise<Uint8Array> {
+async function packageBytes(kind: 'library' | 'monster', systemCode: Library['systemCode'], entries: FileEntry[], monsters: MonsterRecord[], libraryCount: number, onProgress?: ProgressCallback): Promise<Uint8Array> {
   const files = await Promise.all(entries.map(async (entry) => ({ path: entry.path, role: entry.role, mediaType: entry.mediaType, size: entry.bytes.length, sha256: await sha256(entry.bytes) })));
   const manifest = buildManifest({ packageKind: kind, systemCode, schemaKey: `${systemCode}.monster`, schemaVersion: 1, exportedAt: new Date().toISOString(), generatorVersion: '1.0.0', libraries: libraryCount, monsters: monsters.length, activeMonsters: monsters.filter((item) => item.document.status === 'active').length, archivedMonsters: monsters.filter((item) => item.document.status === 'archived').length, images: entries.filter((item) => item.role.endsWith('-image')).length, files });
   const zipFiles: Record<string, Uint8Array> = { 'manifest.json': encodeJson(manifest) };
   for (const entry of entries) zipFiles[entry.path] = entry.bytes;
-  return zipSync(zipFiles, { level: 6 });
+  onProgress?.({ completed: monsters.length, total: monsters.length, currentMonsterName: null, message: 'Compactando pacote' });
+  return new Promise((resolve, reject) => zip(zipFiles, { level: 6 }, (error, bytes) => error ? reject(error) : resolve(bytes)));
 }
 
-async function portableMonsterFiles(records: MonsterRecord[]): Promise<FileEntry[]> {
+async function portableMonsterFiles(records: MonsterRecord[], onProgress?: ProgressCallback): Promise<FileEntry[]> {
   const entries: FileEntry[] = [];
   for (const [index, record] of records.entries()) {
+    onProgress?.({ completed: index, total: records.length, currentMonsterName: record.document.name, message: 'Preparando ficha' });
     if (record.document.image && !record.imageDataUrl) throw new Error(`A imagem de “${record.document.name}” não pôde ser lida para exportação.`);
     const image = record.imageDataUrl ? parseDataUrl(record.imageDataUrl) : null;
     const imagePath = image ? `images/monsters/${String(index + 1).padStart(6, '0')}.${extension(image.mediaType)}` : 'images/monster/main.webp';
@@ -64,19 +68,25 @@ async function portableMonsterFiles(records: MonsterRecord[]): Promise<FileEntry
       entries[entries.length - 1].bytes = encodeJson(envelope);
       entries.push({ path: imagePath, role: 'monster-image', mediaType: image.mediaType, bytes: image.bytes });
     }
+    onProgress?.({ completed: index + 1, total: records.length, currentMonsterName: record.document.name, message: 'Ficha preparada' });
   }
   return entries;
 }
 
-export async function buildMonsterPackage(monsterId: string): Promise<Uint8Array> {
+export async function buildMonsterPackage(monsterId: string, onProgress?: ProgressCallback): Promise<Uint8Array> {
   const record = await getMonster(monsterId);
-  const entries = await portableMonsterFiles([record]);
-  return packageBytes('monster', record.document.systemCode, entries, [record], 0);
+  const entries = await portableMonsterFiles([record], onProgress);
+  return packageBytes('monster', record.document.systemCode, entries, [record], 0, onProgress);
 }
 
-export async function buildLibraryPackage(library: Library): Promise<Uint8Array> {
+export async function buildLibraryPackage(library: Library, onProgress?: ProgressCallback): Promise<Uint8Array> {
   const [active, archived] = await Promise.all([listMonsters(library.id, 'active'), listMonsters(library.id, 'archived')]);
-  const records = await Promise.all([...active, ...archived].map(({ id }) => getMonster(id)));
+  const summaries = [...active, ...archived];
+  const records: MonsterRecord[] = [];
+  for (const [index, summary] of summaries.entries()) {
+    onProgress?.({ completed: index, total: summaries.length, currentMonsterName: summary.name, message: 'Lendo ficha' });
+    records.push(await getMonster(summary.id));
+  }
   const entries: FileEntry[] = [];
   const portableLibrary = mapLibrary(library);
   if (library.imageDataUrl) {
@@ -88,8 +98,8 @@ export async function buildLibraryPackage(library: Library): Promise<Uint8Array>
     entries.push({ path: imagePath, role: 'library-image', mediaType: image.mediaType, bytes: image.bytes });
   }
   entries.push({ path: 'library.json', role: 'library-data', mediaType: 'application/json', bytes: encodeJson(portableLibrary) });
-  entries.push(...await portableMonsterFiles(records));
-  return packageBytes('library', library.systemCode, entries, records, 1);
+  entries.push(...await portableMonsterFiles(records, onProgress));
+  return packageBytes('library', library.systemCode, entries, records, 1, onProgress);
 }
 
 type SaveFilePicker = (options: { suggestedName: string; types: Array<{ description: string; accept: Record<string, string[]> }> }) => Promise<{ name: string; createWritable: () => Promise<{ write: (data: Uint8Array) => Promise<void>; close: () => Promise<void> }> }>;
@@ -115,15 +125,19 @@ export async function downloadPackage(bytes: Uint8Array, filename: string): Prom
   return handle.name;
 }
 
-export async function exportLibrary(libraryId: string): Promise<string | null> {
+export async function exportLibrary(libraryId: string, onProgress?: ProgressCallback): Promise<string | null> {
   const library = (await listLibraries()).find((item) => item.id === libraryId);
   if (!library) throw new Error('A biblioteca selecionada não está disponível para exportação.');
-  const bytes = await buildLibraryPackage(library);
-  return downloadPackage(bytes, `${slug(library.name)}.library.zip`);
+  const bytes = await buildLibraryPackage(library, onProgress);
+  const filename = await downloadPackage(bytes, `${slug(library.name)}.library.zip`);
+  if (filename) onProgress?.({ completed: 1, total: 1, currentMonsterName: null, message: 'Exportação concluída' });
+  return filename;
 }
 
-export async function exportMonster(monsterId: string): Promise<string | null> {
+export async function exportMonster(monsterId: string, onProgress?: ProgressCallback): Promise<string | null> {
   const record = await getMonster(monsterId);
-  const bytes = await buildMonsterPackage(monsterId);
-  return downloadPackage(bytes, `${slug(record.document.name)}.monster.zip`);
+  const bytes = await buildMonsterPackage(monsterId, onProgress);
+  const filename = await downloadPackage(bytes, `${slug(record.document.name)}.monster.zip`);
+  if (filename) onProgress?.({ completed: 1, total: 1, currentMonsterName: null, message: 'Exportação concluída' });
+  return filename;
 }

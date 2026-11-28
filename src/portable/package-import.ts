@@ -1,7 +1,7 @@
 import { unzipSync } from 'fflate';
 import { createLibrary, deleteLibraryPermanently, listLibraries, moveLibraryToTrash, type Library } from '../infrastructure/libraries';
 import { createMonster, deleteMonsterPermanently, getMonster, listMonsters, moveMonsterToTrash, setMonsterArchived, type MonsterDocument, type MonsterRecord } from '../infrastructure/monsters';
-import type { ImportInspection, ImportReport } from '../infrastructure/portable';
+import type { ImportInspection, ImportProgress, ImportReport } from '../infrastructure/portable';
 import { mapPortableMonster } from './import-mappers';
 import { validatePackageInventory, type PackageEntry } from './package-security';
 import { resolveImportedName } from './name-collision';
@@ -157,7 +157,7 @@ export async function inspectPortableFile(file: File, targetLibraryId?: string):
 
 export function cancelPortableImport(planId: string): void { plans.delete(planId); }
 
-export async function executePortableImport(options: { planId: string; targetLibraryId?: string; createLibrary?: boolean }, expectedKind: 'library' | 'monster'): Promise<ImportReport> {
+export async function executePortableImport(options: { planId: string; targetLibraryId?: string; createLibrary?: boolean }, expectedKind: 'library' | 'monster', onMonster?: (name: string, completed: number, total: number) => void, progressOffset = 0, progressTotal = 0): Promise<ImportReport> {
   const plan = plans.get(options.planId);
   if (!plan) throw new Error('O pacote expirou. Selecione-o novamente para inspecionar.');
   if (plan.manifest.packageKind !== expectedKind) throw new Error(`Este pacote é do tipo ${plan.manifest.packageKind}; abra o fluxo de importação correspondente.`);
@@ -173,7 +173,8 @@ export async function executePortableImport(options: { planId: string; targetLib
       libraryId = createdLibrary.id;
     }
     if (!libraryId) throw new Error('Selecione uma biblioteca de destino para importar os monstros.');
-    for (const item of plan.monsters) {
+    for (const [index, item] of plan.monsters.entries()) {
+      onMonster?.(item.finalName, progressOffset + index, progressTotal);
       const envelope = structuredClone(item.envelope);
       envelope.monster.name = item.finalName;
       const now = new Date().toISOString();
@@ -192,6 +193,7 @@ export async function executePortableImport(options: { planId: string; targetLib
       let record = await createMonster(libraryId, document as MonsterDocument, importedImage);
       if (item.status === 'archived') record = await setMonsterArchived(record.document.id, true, record.document.rowVersion ?? 1);
       createdMonsters.push(record);
+      onMonster?.(item.finalName, progressOffset + index + 1, progressTotal);
     }
     const report: ImportReport = {
       operationId: crypto.randomUUID(),
@@ -247,7 +249,7 @@ export async function rollbackPortableImports(batch: ImportReport[]): Promise<vo
   if (errors.length) throw new Error(`A importação falhou e não foi possível desfazer todos os registros: ${errors.join(', ')}.`);
 }
 
-export async function executePortableImportBatch(items: Array<{ planId: string; targetLibraryId?: string; createLibrary?: boolean }>, expectedKind: 'library' | 'monster'): Promise<ImportReport> {
+export async function executePortableImportBatch(items: Array<{ planId: string; targetLibraryId?: string; createLibrary?: boolean }>, expectedKind: 'library' | 'monster', onProgress?: (progress: ImportProgress) => void): Promise<ImportReport> {
   if (!items.length) throw new Error('Selecione pelo menos um pacote para importar.');
   const batchPlans = items.map((item) => {
     const plan = plans.get(item.planId);
@@ -276,8 +278,17 @@ export async function executePortableImportBatch(items: Array<{ planId: string; 
     }
   }
   const completed: ImportReport[] = [];
+  const totalMonsters = batchPlans.reduce((sum, { plan }) => sum + plan.monsters.length, 0);
+  let importedMonsters = 0;
   try {
-    for (const item of items) completed.push(await executePortableImport(item, expectedKind));
+    for (const item of items) {
+      const plan = plans.get(item.planId)!;
+      onProgress?.({ phase: 'importing-records', completed: importedMonsters, total: totalMonsters, message: 'Importando monstros', currentMonsterName: plan.monsters[0]?.finalName ?? null });
+      completed.push(await executePortableImport(item, expectedKind, (name, count, total) => {
+        importedMonsters = count;
+        onProgress?.({ phase: 'importing-records', completed: count, total, message: 'Importando monstro', currentMonsterName: name });
+      }, importedMonsters, totalMonsters));
+    }
   } catch (error) {
     try { await rollbackPortableImports(completed); }
     catch (rollbackError) {
