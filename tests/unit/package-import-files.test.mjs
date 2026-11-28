@@ -13,6 +13,11 @@ function exampleFile(name) {
 }
 
 describe('importação dos pacotes de exemplo', () => {
+  it('permite os Web Workers blob usados pela compactação assíncrona na release', () => {
+    const config = JSON.parse(readFileSync(path.resolve('src-tauri/tauri.conf.json'), 'utf8'));
+    expect(config.app.security.csp).toContain("worker-src 'self' blob:");
+  });
+
   it('inspeciona os quatro ZIPs de referência', async () => {
     const files = [
       'add2e-library-reference.zip',
