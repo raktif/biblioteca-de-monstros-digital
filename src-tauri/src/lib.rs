@@ -7,6 +7,10 @@ mod monsters;
 mod package_io;
 #[allow(dead_code)]
 mod portable;
+#[allow(dead_code)]
+mod system_registry;
+#[allow(dead_code)]
+mod systems;
 
 use std::path::PathBuf;
 

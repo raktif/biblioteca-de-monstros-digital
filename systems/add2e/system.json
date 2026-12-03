@@ -1,0 +1,21 @@
+{
+  "manifestVersion": 1,
+  "code": "add2e",
+  "displayName": "Advanced Dungeons & Dragons 2ª Edição",
+  "moduleVersion": "1.0.0",
+  "monster": {
+    "schemaKey": "add2e.monster",
+    "currentSchemaVersion": 1,
+    "supportedSchemaVersions": [1],
+    "contracts": {
+      "1": "../../schemas/add2e/v1/monster.schema.json"
+    }
+  },
+  "portable": {
+    "readFormatVersions": [1],
+    "writeFormatVersion": 1
+  },
+  "fixtures": {
+    "validMonster": "../../fixtures/add2e/valid-monster.json"
+  }
+}

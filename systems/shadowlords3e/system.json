@@ -1,0 +1,21 @@
+{
+  "manifestVersion": 1,
+  "code": "shadowlords3e",
+  "displayName": "Shadowlords Mini System 3E",
+  "moduleVersion": "1.0.0",
+  "monster": {
+    "schemaKey": "shadowlords3e.monster",
+    "currentSchemaVersion": 1,
+    "supportedSchemaVersions": [1],
+    "contracts": {
+      "1": "../../schemas/shadowlords3e/v1/monster.schema.json"
+    }
+  },
+  "portable": {
+    "readFormatVersions": [1],
+    "writeFormatVersion": 1
+  },
+  "fixtures": {
+    "validMonster": "../../fixtures/shadowlords3e/valid-monster.json"
+  }
+}
