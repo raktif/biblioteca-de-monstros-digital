@@ -28,8 +28,14 @@ import { readFavoriteMonsterIds, writeFavoriteMonsterIds } from './FavoriteStar'
 
 type Page = 'libraries' | 'trash' | 'detail';
 type PortableImportMode = 'library' | 'monster';
+type ColorMode = 'day' | 'night';
 type Draft = { name: string; systemCode: SystemCode; imageDataUrl: string | null; cropX: number; cropY: number; removeImage: boolean };
 const emptyDraft: Draft = { name: '', systemCode: 'add2e', imageDataUrl: null, cropX: 50, cropY: 50, removeImage: false };
+const colorModeStorageKey = 'biblioteca-de-monstros-color-mode';
+function readColorMode(): ColorMode {
+  try { return window.localStorage.getItem(colorModeStorageKey) === 'night' ? 'night' : 'day'; }
+  catch { return 'day'; }
+}
 
 function App() {
   const [runtime, setRuntime] = useState<RuntimeInfo | null>(null);
@@ -39,6 +45,7 @@ function App() {
   const [selected, setSelected] = useState<Library | null>(null);
   const [monsterRows, setMonsterRows] = useState<MonsterSummary[]>([]);
   const [favoriteMonsterIds, setFavoriteMonsterIds] = useState<string[]>(() => readFavoriteMonsterIds());
+  const [colorMode, setColorMode] = useState<ColorMode>(readColorMode);
   const [monsterStatusView, setMonsterStatusView] = useState<MonsterStatus>('active');
   const [monsterRecord, setMonsterRecord] = useState<MonsterRecord | null>(null);
   const [monsterEditor, setMonsterEditor] = useState<MonsterRecord | null | false>(false);
@@ -59,6 +66,14 @@ function App() {
   const [portableImportMode, setPortableImportMode] = useState<PortableImportMode | null>(null);
   const [exportProgress, setExportProgress] = useState<ExportProgress | null>(null);
   const monsterListRequest = useRef(0);
+
+  function toggleColorMode() {
+    setColorMode((current) => {
+      const next = current === 'day' ? 'night' : 'day';
+      try { window.localStorage.setItem(colorModeStorageKey, next); } catch { /* Continua válido nesta sessão. */ }
+      return next;
+    });
+  }
 
   const refresh = useCallback(async () => {
     const [active, removed] = await Promise.all([listLibraries(), listTrashedLibraries()]);
@@ -259,7 +274,7 @@ function App() {
   if (busy && !runtime && !error) return <main className="loading" role="status">Preparando sua biblioteca…</main>;
   if (readOnly) return <main className="startup-error"><section><p className="kicker">ARMAZENAMENTO INDISPONÍVEL</p><h1>Não foi possível abrir seus dados</h1><p>{error}</p><p>A aplicação iniciou em modo somente leitura para proteger os dados existentes. Feche e abra novamente; se o problema continuar, compartilhe o código de correlação com o suporte.</p><button className="secondary-button" onClick={() => window.location.reload()}>Tentar novamente</button></section></main>;
 
-  return <div className="app-shell">
+  return <div className="app-shell" data-theme={colorMode}>
     <aside className="sidebar">
       <div className="brand"><span className="brand-mark">✦</span><span>Biblioteca de<br />Monstros</span></div>
       <nav aria-label="Navegação principal">
@@ -270,7 +285,7 @@ function App() {
     </aside>
 
     <main className="main-content">
-      <header className="topbar"><span>BESTIÁRIO · {page === 'trash' ? 'LIXEIRA' : page === 'detail' ? 'BIBLIOTECA' : 'COLEÇÃO'}</span><span className="avatar">✦</span></header>
+      <header className="topbar"><span>BESTIÁRIO · {page === 'trash' ? 'LIXEIRA' : page === 'detail' ? 'BIBLIOTECA' : 'COLEÇÃO'}</span><button type="button" className="color-mode-toggle" role="switch" aria-checked={colorMode === 'night'} aria-label={`Modo ${colorMode === 'night' ? 'noturno' : 'diurno'} ativo. Alternar para modo ${colorMode === 'night' ? 'diurno' : 'noturno'}`} title={`Alternar para modo ${colorMode === 'night' ? 'diurno' : 'noturno'}`} onClick={toggleColorMode}><span className="color-mode-icon sun-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.7"/><path d="M12 2v2.1m0 15.8V22M4.93 4.93l1.49 1.49m11.16 11.16 1.49 1.49M2 12h2.1m15.8 0H22M4.93 19.07l1.49-1.49M17.58 6.42l1.49-1.49"/></svg></span><span className="color-mode-track" aria-hidden="true"><span className="color-mode-thumb" /></span><span className="color-mode-icon moon-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M20.3 15.2A8.4 8.4 0 0 1 8.8 3.7 8.5 8.5 0 1 0 20.3 15.2Z"/></svg></span></button></header>
       {error && !editing && <div className="alert" role="alert">{error}<button onClick={() => setError('')} aria-label="Fechar">×</button></div>}
       {notice && <div className="notice" role="status">{notice}<button onClick={() => setNotice('')} aria-label="Fechar">×</button></div>}
 
