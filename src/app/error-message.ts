@@ -4,7 +4,12 @@ const genericError = 'Não foi possível concluir a operação. Tente novamente.
 export function errorMessage(error: unknown, fallback = genericError): string {
   if (error && typeof error === 'object' && 'message' in error && typeof error.message === 'string') {
     const message = error.message.trim();
+    const code = 'code' in error && typeof error.code === 'string' ? error.code : null;
     const correlationId = 'correlationId' in error && typeof error.correlationId === 'string' ? error.correlationId : null;
+
+    if (code === 'MONSTER_SCHEMA_INVALID' && /\/profiles: perfis etários e dados dracônicos exigem o módulo dracônico habilitado\./i.test(message)) {
+      return 'O pacote contém um perfil marcado como etário, mas o módulo dracônico está desativado. Se a criatura não for um dragão, altere o tipo desse perfil para “variante” e gere o pacote novamente. Se for um dragão, habilite o módulo dracônico e inclua os cinco perfis etários exigidos.';
+    }
 
     if (/^(failed to fetch|load failed|networkerror|network request failed)/i.test(message)) {
       return correlationId ? `${fallback} (código ${correlationId})` : fallback;
