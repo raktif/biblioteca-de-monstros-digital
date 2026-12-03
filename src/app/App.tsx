@@ -24,11 +24,18 @@ import { OperationProgressDialog } from './OperationProgressDialog';
 import type { Add2EMonster } from '../generated/add2e-monster';
 import type { ShadowlordsMonster } from '../generated/shadowlords3e-monster';
 import './app.css';
+import { readFavoriteMonsterIds, writeFavoriteMonsterIds } from './FavoriteStar';
 
 type Page = 'libraries' | 'trash' | 'detail';
 type PortableImportMode = 'library' | 'monster';
+type ColorMode = 'day' | 'night';
 type Draft = { name: string; systemCode: SystemCode; imageDataUrl: string | null; cropX: number; cropY: number; removeImage: boolean };
 const emptyDraft: Draft = { name: '', systemCode: 'add2e', imageDataUrl: null, cropX: 50, cropY: 50, removeImage: false };
+const colorModeStorageKey = 'biblioteca-de-monstros-color-mode';
+function readColorMode(): ColorMode {
+  try { return window.localStorage.getItem(colorModeStorageKey) === 'night' ? 'night' : 'day'; }
+  catch { return 'day'; }
+}
 
 function App() {
   const [runtime, setRuntime] = useState<RuntimeInfo | null>(null);
@@ -37,6 +44,8 @@ function App() {
   const [page, setPage] = useState<Page>('libraries');
   const [selected, setSelected] = useState<Library | null>(null);
   const [monsterRows, setMonsterRows] = useState<MonsterSummary[]>([]);
+  const [favoriteMonsterIds, setFavoriteMonsterIds] = useState<string[]>(() => readFavoriteMonsterIds());
+  const [colorMode, setColorMode] = useState<ColorMode>(readColorMode);
   const [monsterStatusView, setMonsterStatusView] = useState<MonsterStatus>('active');
   const [monsterRecord, setMonsterRecord] = useState<MonsterRecord | null>(null);
   const [monsterEditor, setMonsterEditor] = useState<MonsterRecord | null | false>(false);
@@ -57,6 +66,14 @@ function App() {
   const [portableImportMode, setPortableImportMode] = useState<PortableImportMode | null>(null);
   const [exportProgress, setExportProgress] = useState<ExportProgress | null>(null);
   const monsterListRequest = useRef(0);
+
+  function toggleColorMode() {
+    setColorMode((current) => {
+      const next = current === 'day' ? 'night' : 'day';
+      try { window.localStorage.setItem(colorModeStorageKey, next); } catch { /* Continua válido nesta sessão. */ }
+      return next;
+    });
+  }
 
   const refresh = useCallback(async () => {
     const [active, removed] = await Promise.all([listLibraries(), listTrashedLibraries()]);
@@ -173,6 +190,14 @@ function App() {
     catch (reason) { setError(errorMessage(reason)); }
   }
 
+  function toggleFavoriteMonster(id: string) {
+    setFavoriteMonsterIds((current) => {
+      const next = current.includes(id) ? current.filter((item) => item !== id) : [...current, id];
+      writeFavoriteMonsterIds(next);
+      return next;
+    });
+  }
+
   async function saveMonster(document: MonsterDocument, imageDataUrl: string | null, removeImage: boolean) {
     if (!selected) return;
     setMonsterSaving(true); setMonsterError('');
@@ -249,7 +274,7 @@ function App() {
   if (busy && !runtime && !error) return <main className="loading" role="status">Preparando sua biblioteca…</main>;
   if (readOnly) return <main className="startup-error"><section><p className="kicker">ARMAZENAMENTO INDISPONÍVEL</p><h1>Não foi possível abrir seus dados</h1><p>{error}</p><p>A aplicação iniciou em modo somente leitura para proteger os dados existentes. Feche e abra novamente; se o problema continuar, compartilhe o código de correlação com o suporte.</p><button className="secondary-button" onClick={() => window.location.reload()}>Tentar novamente</button></section></main>;
 
-  return <div className="app-shell">
+  return <div className="app-shell" data-theme={colorMode}>
     <aside className="sidebar">
       <div className="brand"><span className="brand-mark">✦</span><span>Biblioteca de<br />Monstros</span></div>
       <nav aria-label="Navegação principal">
@@ -260,7 +285,7 @@ function App() {
     </aside>
 
     <main className="main-content">
-      <header className="topbar"><span>BESTIÁRIO · {page === 'trash' ? 'LIXEIRA' : page === 'detail' ? 'BIBLIOTECA' : 'COLEÇÃO'}</span><span className="avatar">✦</span></header>
+      <header className="topbar"><span>BESTIÁRIO · {page === 'trash' ? 'LIXEIRA' : page === 'detail' ? 'BIBLIOTECA' : 'COLEÇÃO'}</span><button type="button" className="color-mode-toggle" role="switch" aria-checked={colorMode === 'night'} aria-label={`Modo ${colorMode === 'night' ? 'noturno' : 'diurno'} ativo. Alternar para modo ${colorMode === 'night' ? 'diurno' : 'noturno'}`} title={`Alternar para modo ${colorMode === 'night' ? 'diurno' : 'noturno'}`} onClick={toggleColorMode}><span className="color-mode-icon sun-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.7"/><path d="M12 2v2.1m0 15.8V22M4.93 4.93l1.49 1.49m11.16 11.16 1.49 1.49M2 12h2.1m15.8 0H22M4.93 19.07l1.49-1.49M17.58 6.42l1.49-1.49"/></svg></span><span className="color-mode-track" aria-hidden="true"><span className="color-mode-thumb" /></span><span className="color-mode-icon moon-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M20.3 15.2A8.4 8.4 0 0 1 8.8 3.7 8.5 8.5 0 1 0 20.3 15.2Z"/></svg></span></button></header>
       {error && !editing && <div className="alert" role="alert">{error}<button onClick={() => setError('')} aria-label="Fechar">×</button></div>}
       {notice && <div className="notice" role="status">{notice}<button onClick={() => setNotice('')} aria-label="Fechar">×</button></div>}
 
@@ -277,7 +302,7 @@ function App() {
         <div className="detail-banner">{selected.imageDataUrl ? <img src={selected.imageDataUrl} alt="" style={{ objectPosition: `${selected.cropX}% ${selected.cropY}%` }} /> : <span aria-hidden="true">♧</span>}{selected.imageDataUrl && <button type="button" className="edit-cover-crop" disabled={readOnly} aria-label="Editar recorte da capa" title="Editar recorte da capa" onClick={(event) => { const banner = event.currentTarget.parentElement?.getBoundingClientRect(); if (banner?.height) setCropAspectRatio(banner.width / banner.height); setCropEditorOpen(true); }}>✎</button>}</div>
         <div className="detail-heading"><div><span className="system-label">{selected.systemName}</span><h1>{selected.name}</h1><p className="subtitle">{selected.activeMonsterCount} monstros ativos · {selected.totalMonsterCount} no total</p></div><div className="detail-actions"><button className="secondary-button portable-action" disabled={readOnly} onClick={() => setPortableImportMode('monster')}><span aria-hidden="true">↧</span> Importar monstro</button><button className="secondary-button portable-action" onClick={() => void exportSelectedLibrary()}><span aria-hidden="true">↥</span> Exportar biblioteca</button><button className="secondary-button" disabled={readOnly} onClick={() => beginEdit(selected)}>Editar biblioteca</button><button className="danger-button" disabled={readOnly} onClick={() => void removeLibrary(selected)}>Remover</button></div></div>
         <div className="monster-list-header"><div className="monster-list-tabs" role="tablist" aria-label="Estado dos monstros">{(['active','archived','trashed'] as const).map((status) => <button key={status} role="tab" aria-selected={monsterStatusView === status} className={monsterStatusView === status ? 'monster-list-tab selected' : 'monster-list-tab'} onClick={async () => { setMonsterStatusView(status); setMonsterRecord(null); try { await refreshMonsterRows(selected.id, status); } catch (reason) { setError(errorMessage(reason)); } }}>{status === 'active' ? 'Ativos' : status === 'archived' ? 'Arquivados' : 'Lixeira'}</button>)}</div><div className="monster-header-actions">{monsterStatusView === 'active' && supportsMonsterEditor(selected.systemCode) && <button className="primary-button" onClick={() => { setMonsterError(''); setMonsterEditor(null); }}>＋ Novo monstro</button>}</div></div>
-        <MonsterBrowser libraryId={selected.id} systemCode={selected.systemCode} rows={monsterRows} status={monsterStatusView} onOpen={(item) => void openMonster(item)} onRestore={(item) => void restoreTrashedMonster(item)} onDelete={(item) => { setMonsterDelete(item); setMonsterDeleteName(''); }} onRemove={(item) => void trashMonster(item)} onExport={(item) => void exportMonsterById(item.id, item.name)} />
+        <MonsterBrowser libraryId={selected.id} systemCode={selected.systemCode} rows={monsterRows} status={monsterStatusView} favoriteIds={favoriteMonsterIds} onToggleFavorite={(item) => toggleFavoriteMonster(item.id)} onOpen={(item) => void openMonster(item)} onRestore={(item) => void restoreTrashedMonster(item)} onDelete={(item) => { setMonsterDelete(item); setMonsterDeleteName(''); }} onRemove={(item) => void trashMonster(item)} onExport={(item) => void exportMonsterById(item.id, item.name)} />
         {monsterRows.length === 0 && monsterStatusView === 'active' && <button className="primary-button" onClick={() => { setMonsterError(''); setMonsterEditor(null); }}>Cadastrar primeiro monstro</button>}
       </section>}
 
@@ -308,8 +333,8 @@ function App() {
     {cropEditorOpen && selected?.imageDataUrl && <CoverCropEditor image={selected.imageDataUrl} aspectRatio={cropAspectRatio} cropX={selected.cropX} cropY={selected.cropY} onCancel={() => setCropEditorOpen(false)} onSave={saveCoverCrop} />}
 
     {page === 'trash' && selected && <div className="modal-backdrop"><section className="dialog small-dialog" role="alertdialog" aria-modal="true" aria-labelledby="delete-title"><button className="dialog-close" onClick={() => setSelected(null)} aria-label="Fechar">×</button><p className="kicker">AÇÃO IRREVERSÍVEL</p><h2 id="delete-title">Excluir biblioteca?</h2><p>Imagens e dados de <strong>{selected.name}</strong> serão removidos definitivamente. Digite o nome exato para confirmar.</p><label>Nome da biblioteca<input autoFocus value={deleteName} onChange={(event) => setDeleteName(event.target.value)} /></label>{error && <p className="form-error" role="alert">{error}</p>}<div className="dialog-actions"><button className="secondary-button" onClick={() => { setSelected(null); setError(''); }}>Cancelar</button><button className="danger-button" disabled={deleteName !== selected.name || busy} onClick={() => void permanentlyDelete(selected)}>Excluir definitivamente</button></div></section></div>}
-    {monsterRecord?.document.systemCode === 'add2e' && selected && <MonsterSheet record={{ ...monsterRecord, document: monsterRecord.document as Add2EMonster }} onClose={() => setMonsterRecord(null)} onEdit={() => { setMonsterError(''); setMonsterEditor(monsterRecord); }} onArchive={(archived) => void archiveMonster(archived)} onTrash={() => { const item = monsterRows.find((row) => row.id === monsterRecord.document.id); if (item) void trashMonster(item); }} onExport={() => void exportMonsterById(monsterRecord.document.id, monsterRecord.document.name)} />}
-    {monsterRecord?.document.systemCode === 'shadowlords3e' && selected && <ShadowlordsMonsterSheet record={{ ...monsterRecord, document: monsterRecord.document as ShadowlordsMonster }} onClose={() => setMonsterRecord(null)} onEdit={() => { setMonsterError(''); setMonsterEditor(monsterRecord); }} onArchive={(archived) => void archiveMonster(archived)} onTrash={() => { const item = monsterRows.find((row) => row.id === monsterRecord.document.id); if (item) void trashMonster(item); }} onExport={() => void exportMonsterById(monsterRecord.document.id, monsterRecord.document.name)} />}
+    {monsterRecord?.document.systemCode === 'add2e' && selected && <MonsterSheet record={{ ...monsterRecord, document: monsterRecord.document as Add2EMonster }} favorite={favoriteMonsterIds.includes(monsterRecord.document.id)} onToggleFavorite={() => toggleFavoriteMonster(monsterRecord.document.id)} onClose={() => setMonsterRecord(null)} onEdit={() => { setMonsterError(''); setMonsterEditor(monsterRecord); }} onArchive={(archived) => void archiveMonster(archived)} onTrash={() => { const item = monsterRows.find((row) => row.id === monsterRecord.document.id); if (item) void trashMonster(item); }} onExport={() => void exportMonsterById(monsterRecord.document.id, monsterRecord.document.name)} />}
+    {monsterRecord?.document.systemCode === 'shadowlords3e' && selected && <ShadowlordsMonsterSheet record={{ ...monsterRecord, document: monsterRecord.document as ShadowlordsMonster }} favorite={favoriteMonsterIds.includes(monsterRecord.document.id)} onToggleFavorite={() => toggleFavoriteMonster(monsterRecord.document.id)} onClose={() => setMonsterRecord(null)} onEdit={() => { setMonsterError(''); setMonsterEditor(monsterRecord); }} onArchive={(archived) => void archiveMonster(archived)} onTrash={() => { const item = monsterRows.find((row) => row.id === monsterRecord.document.id); if (item) void trashMonster(item); }} onExport={() => void exportMonsterById(monsterRecord.document.id, monsterRecord.document.name)} />}
     {monsterEditor !== false && selected && (monsterEditor?.document.systemCode === 'add2e' || monsterEditor === null && selected.systemCode === 'add2e') && <MonsterForm key={monsterEditor?.document.id ?? `new-${selected.id}`} libraryId={selected.id} initial={monsterEditor?.document.systemCode === 'add2e' ? monsterEditor.document : undefined} initialImage={monsterEditor?.imageDataUrl} saving={monsterSaving} serverError={monsterError} onCancel={() => { setMonsterEditor(false); setMonsterError(''); }} onSave={saveMonster} />}
     {monsterEditor !== false && selected && (monsterEditor?.document.systemCode === 'shadowlords3e' || monsterEditor === null && selected.systemCode === 'shadowlords3e') && <ShadowlordsMonsterForm key={monsterEditor?.document.id ?? `new-${selected.id}`} libraryId={selected.id} initial={monsterEditor?.document.systemCode === 'shadowlords3e' ? monsterEditor.document : undefined} initialImage={monsterEditor?.imageDataUrl} saving={monsterSaving} serverError={monsterError} onCancel={() => { setMonsterEditor(false); setMonsterError(''); }} onSave={saveMonster} />}
     {monsterDelete && <div className="modal-backdrop"><section className="dialog small-dialog" role="alertdialog" aria-modal="true" aria-labelledby="monster-delete-title"><button className="dialog-close" onClick={() => setMonsterDelete(null)} aria-label="Fechar">×</button><p className="kicker">AÇÃO IRREVERSÍVEL</p><h2 id="monster-delete-title">Excluir monstro?</h2><p>Os dados e a imagem de <strong>{monsterDelete.name}</strong> serão removidos definitivamente. Digite o nome exato para confirmar.</p><label>Nome do monstro<input autoFocus value={monsterDeleteName} onChange={(event) => setMonsterDeleteName(event.target.value)} /></label><div className="dialog-actions"><button className="secondary-button" onClick={() => setMonsterDelete(null)}>Cancelar</button><button className="danger-button" disabled={monsterDeleteName !== monsterDelete.name} onClick={() => void permanentlyDeleteMonster(monsterDelete)}>Excluir definitivamente</button></div></section></div>}
