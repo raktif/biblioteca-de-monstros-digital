@@ -3,7 +3,7 @@ import fixture from '../../fixtures/add2e/valid-monster.json';
 import type { Add2EMonster } from '../../src/generated/add2e-monster';
 import { createLibrary } from '../../src/infrastructure/libraries';
 import {
-  createMonster, deleteMonsterPermanently, getMonster, listMonsters,
+  createMonster, deleteMonsterPermanently, getMonster, listMonsters, updateMonster,
   moveMonsterToTrash, restoreMonster, setMonsterArchived,
 } from '../../src/infrastructure/monsters';
 
@@ -22,14 +22,18 @@ describe('fichas AD&D no adaptador de navegador', () => {
     expect(createdDocument.profiles[0].statistics.psionics).toEqual(source.profiles[0].statistics.psionics);
     expect((await getMonster(createdDocument.id)).document).toEqual(createdDocument);
 
-    const archived = await setMonsterArchived(createdDocument.id, true, createdDocument.rowVersion ?? 1);
+    const edited = await updateMonster(createdDocument.id, { ...createdDocument, name: 'Bugbear editado' }, null, false, createdDocument.rowVersion ?? 1);
+    expect(edited.document.name).toBe('Bugbear editado');
+    expect((await listMonsters(library.id, 'active')).map(({ name }) => name)).toEqual(['Bugbear editado']);
+
+    const archived = await setMonsterArchived(createdDocument.id, true, edited.document.rowVersion ?? 2);
     expect(archived.document.status).toBe('archived');
     await moveMonsterToTrash(createdDocument.id, archived.document.rowVersion ?? 2);
     expect(await listMonsters(library.id, 'trashed')).toHaveLength(1);
     await restoreMonster(createdDocument.id);
     expect((await getMonster(createdDocument.id)).document.status).toBe('archived');
     await moveMonsterToTrash(createdDocument.id, (await getMonster(createdDocument.id)).document.rowVersion ?? 3);
-    await deleteMonsterPermanently(createdDocument.id, createdDocument.name);
+    await deleteMonsterPermanently(createdDocument.id, edited.document.name);
     expect(await listMonsters(library.id, 'all')).toHaveLength(0);
   });
 });

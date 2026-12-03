@@ -72,10 +72,19 @@ export async function inspectPortableFile(file: File, targetLibraryId?: string):
   try {
     extracted = unzipSync(compressed, { filter: (entry) => {
       const path = entry.name;
-      if (path.endsWith('/')) throw new Error('PACKAGE_PATH_UNSAFE: diretórios não são permitidos no ZIP.');
+      const isDirectory = path.endsWith('/');
+      const normalizedPath = isDirectory ? path.slice(0, -1) : path;
+      if (!normalizedPath || normalizedPath.length > 512 || normalizedPath.startsWith('/') || normalizedPath.includes('\\') || normalizedPath.includes('\0') || normalizedPath.split('/').some((part) => !part || part === '.' || part === '..') || normalizedPath.split('/').length > 8) throw new Error(`PACKAGE_PATH_UNSAFE: ${path}`);
+      // ZIP producers commonly include zero-byte directory entries for file paths.
+      // Validate their paths, then ignore them; only manifested files are extracted.
+      if (isDirectory) {
+        if (entry.originalSize !== 0) throw new Error(`PACKAGE_PATH_UNSAFE: ${path}`);
+        // Keep empty directory entries available to fflate's path extraction,
+        // but exclude them from the package inventory and manifest checks.
+        return true;
+      }
       const mediaType = mediaTypeFor(path);
       const limit = mediaType === 'application/json' ? 5 * 1024 ** 2 : 16 * 1024 ** 2;
-      if (!path || path.length > 512 || path.startsWith('/') || path.includes('\\') || path.includes('\0') || path.split('/').some((part) => !part || part === '.' || part === '..') || path.split('/').length > 8) throw new Error(`PACKAGE_PATH_UNSAFE: ${path}`);
       if (entry.originalSize > limit || entry.originalSize <= 0) throw new Error(`PACKAGE_FILE_TOO_LARGE: ${path}`);
       if (entry.compression !== 0 && entry.compression !== 8) throw new Error(`PACKAGE_COMPRESSION_UNSUPPORTED: ${path}`);
       inventory.push({ path, size: entry.originalSize, compressedSize: entry.size, mediaType });

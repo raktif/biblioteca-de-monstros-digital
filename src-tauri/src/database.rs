@@ -172,4 +172,89 @@ mod tests {
             .await
             .expect("migration must allow Shadowlords monster documents");
     }
+
+    #[tokio::test]
+    async fn migrations_0001_to_0003_preserve_monsters_from_both_systems() {
+        let pool = SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect_with(
+                SqliteConnectOptions::new()
+                    .filename(":memory:")
+                    .foreign_keys(true),
+            )
+            .await
+            .unwrap();
+
+        super::MIGRATOR.run_to(1, &pool).await.unwrap();
+        let add2e_library = "10000000-0000-4000-8000-000000000001";
+        sqlx::query("INSERT INTO libraries (id, system_code, name, sort_name, created_at, updated_at) VALUES (?, 'add2e', 'Biblioteca AD&D', 'biblioteca addd', '2026-11-24T00:00:00Z', '2026-11-24T00:00:00Z')")
+            .bind(add2e_library)
+            .execute(&pool)
+            .await
+            .unwrap();
+        let mut add2e: serde_json::Value = serde_json::from_str(include_str!(
+            "../../fixtures/add2e/valid-monster.json"
+        ))
+        .unwrap();
+        add2e["libraryId"] = serde_json::json!(add2e_library);
+        add2e["rowVersion"] = serde_json::json!(1);
+        sqlx::query("INSERT INTO monsters (id, library_id, name, sort_name, status, schema_key, schema_version, document_json, content_hash, created_at, updated_at, row_version) VALUES (?, ?, ?, ?, 'active', 'add2e.monster', 1, ?, ?, ?, ?, 1)")
+            .bind(add2e["id"].as_str().unwrap())
+            .bind(add2e_library)
+            .bind(add2e["name"].as_str().unwrap())
+            .bind("bugbear")
+            .bind(serde_json::to_string(&add2e).unwrap())
+            .bind(add2e["contentHash"].as_str().unwrap())
+            .bind(add2e["createdAt"].as_str().unwrap())
+            .bind(add2e["updatedAt"].as_str().unwrap())
+            .execute(&pool)
+            .await
+            .unwrap();
+
+        super::MIGRATOR.run_to(2, &pool).await.unwrap();
+        let shadowlords_library = "20000000-0000-4000-8000-000000000001";
+        sqlx::query("INSERT INTO libraries (id, system_code, name, sort_name, created_at, updated_at) VALUES (?, 'shadowlords3e', 'Biblioteca Shadowlords', 'biblioteca shadowlords', '2026-11-24T00:00:00Z', '2026-11-24T00:00:00Z')")
+            .bind(shadowlords_library)
+            .execute(&pool)
+            .await
+            .unwrap();
+        let mut shadowlords: serde_json::Value = serde_json::from_str(include_str!(
+            "../../fixtures/shadowlords3e/valid-monster.json"
+        ))
+        .unwrap();
+        shadowlords["libraryId"] = serde_json::json!(shadowlords_library);
+        shadowlords["rowVersion"] = serde_json::json!(1);
+        sqlx::query("INSERT INTO monsters (id, library_id, name, sort_name, status, schema_key, schema_version, document_json, content_hash, created_at, updated_at, row_version) VALUES (?, ?, ?, ?, 'active', 'shadowlords3e.monster', 1, ?, ?, ?, ?, 1)")
+            .bind(shadowlords["id"].as_str().unwrap())
+            .bind(shadowlords_library)
+            .bind(shadowlords["name"].as_str().unwrap())
+            .bind("bugbear")
+            .bind(serde_json::to_string(&shadowlords).unwrap())
+            .bind(shadowlords["contentHash"].as_str().unwrap())
+            .bind(shadowlords["createdAt"].as_str().unwrap())
+            .bind(shadowlords["updatedAt"].as_str().unwrap())
+            .execute(&pool)
+            .await
+            .unwrap();
+
+        super::MIGRATOR.run_to(3, &pool).await.unwrap();
+        let rows: Vec<(String, String, String)> = sqlx::query_as(
+            "SELECT l.system_code, m.name, m.document_json FROM monsters m JOIN libraries l ON l.id = m.library_id ORDER BY l.system_code",
+        )
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+        assert_eq!(rows.len(), 2);
+        assert_eq!(rows[0].0, "add2e");
+        assert_eq!(rows[1].0, "shadowlords3e");
+        assert!(rows.iter().all(|(_, name, document)| {
+            serde_json::from_str::<serde_json::Value>(document)
+                .is_ok_and(|value| value["name"].as_str() == Some(name.as_str()))
+        }));
+        let foreign_key_violations: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM pragma_foreign_key_check")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_eq!(foreign_key_violations, 0);
+    }
 }

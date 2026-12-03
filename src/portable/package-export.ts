@@ -7,11 +7,27 @@ import { mapLibrary, mapMonster } from './mappers';
 import type { PortableImageRef, PortableManifest } from './types';
 
 type FileEntry = { path: string; role: PortableManifest['files'][number]['role']; mediaType: string; bytes: Uint8Array };
+interface ZipTree {
+  [path: string]: Uint8Array | ZipTree;
+}
 export type ExportProgress = { completed: number; total: number; currentMonsterName: string | null; message: string };
 type ProgressCallback = (progress: ExportProgress) => void;
 
 function encodeJson(value: unknown): Uint8Array {
   return new TextEncoder().encode(`${JSON.stringify(value, null, 2)}\n`);
+}
+
+function addZipEntry(tree: ZipTree, path: string, bytes: Uint8Array): void {
+  const segments = path.split('/');
+  let current = tree;
+  for (const segment of segments.slice(0, -1)) {
+    const existing = current[segment];
+    if (existing instanceof Uint8Array) throw new Error(`PACKAGE_PATH_CONFLICT: ${path}`);
+    current = existing ?? (current[segment] = {});
+  }
+  const filename = segments.at(-1);
+  if (!filename || current[filename] !== undefined) throw new Error(`PACKAGE_PATH_CONFLICT: ${path}`);
+  current[filename] = bytes;
 }
 
 function parseDataUrl(value: string): { mediaType: string; bytes: Uint8Array } {
@@ -44,8 +60,9 @@ async function sha256(bytes: Uint8Array): Promise<string> {
 async function packageBytes(kind: 'library' | 'monster', systemCode: Library['systemCode'], entries: FileEntry[], monsters: MonsterRecord[], libraryCount: number, onProgress?: ProgressCallback): Promise<Uint8Array> {
   const files = await Promise.all(entries.map(async (entry) => ({ path: entry.path, role: entry.role, mediaType: entry.mediaType, size: entry.bytes.length, sha256: await sha256(entry.bytes) })));
   const manifest = buildManifest({ packageKind: kind, systemCode, schemaKey: `${systemCode}.monster`, schemaVersion: 1, exportedAt: new Date().toISOString(), generatorVersion: '1.0.0', libraries: libraryCount, monsters: monsters.length, activeMonsters: monsters.filter((item) => item.document.status === 'active').length, archivedMonsters: monsters.filter((item) => item.document.status === 'archived').length, images: entries.filter((item) => item.role.endsWith('-image')).length, files });
-  const zipFiles: Record<string, Uint8Array> = { 'manifest.json': encodeJson(manifest) };
-  for (const entry of entries) zipFiles[entry.path] = entry.bytes;
+  const zipFiles: ZipTree = {};
+  addZipEntry(zipFiles, 'manifest.json', encodeJson(manifest));
+  for (const entry of entries) addZipEntry(zipFiles, entry.path, entry.bytes);
   onProgress?.({ completed: monsters.length, total: monsters.length, currentMonsterName: null, message: 'Compactando pacote' });
   return new Promise((resolve, reject) => zip(zipFiles, { level: 6 }, (error, bytes) => error ? reject(error) : resolve(bytes)));
 }

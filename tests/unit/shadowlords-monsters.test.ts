@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import fixture from '../../fixtures/shadowlords3e/valid-monster.json';
 import type { ShadowlordsMonster } from '../../src/generated/shadowlords3e-monster';
 import { createLibrary } from '../../src/infrastructure/libraries';
-import { createMonster, deleteMonsterPermanently, getMonster, listMonsters, moveMonsterToTrash, restoreMonster } from '../../src/infrastructure/monsters';
+import { createMonster, deleteMonsterPermanently, getMonster, listMonsters, moveMonsterToTrash, restoreMonster, updateMonster } from '../../src/infrastructure/monsters';
 
 describe('fichas Shadowlords no adaptador de navegador', () => {
   it('faz round-trip da ficha Bugbear e permite criar uma ficha de biblioteca Shadowlords', async () => {
@@ -21,12 +21,16 @@ describe('fichas Shadowlords no adaptador de navegador', () => {
     expect(saved.profiles[0].statistics.spells[0].name).toBe('Sinal de alerta');
     expect((await getMonster(saved.id)).document).toEqual(saved);
 
-    await moveMonsterToTrash(saved.id, saved.rowVersion ?? 1);
+    const edited = await updateMonster(saved.id, { ...saved, name: 'Bugbear editado' }, null, false, saved.rowVersion ?? 1);
+    expect(edited.document.name).toBe('Bugbear editado');
+    expect((await listMonsters(library.id, 'active')).map(({ name }) => name)).toEqual(['Bugbear editado']);
+
+    await moveMonsterToTrash(saved.id, edited.document.rowVersion ?? 2);
     expect(await listMonsters(library.id, 'trashed')).toHaveLength(1);
     await restoreMonster(saved.id);
     expect((await getMonster(saved.id)).document.status).toBe('active');
     await moveMonsterToTrash(saved.id, (await getMonster(saved.id)).document.rowVersion ?? 3);
-    await deleteMonsterPermanently(saved.id, saved.name);
+    await deleteMonsterPermanently(saved.id, edited.document.name);
     expect(await listMonsters(library.id, 'all')).toHaveLength(0);
   });
 });

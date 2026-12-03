@@ -20,7 +20,7 @@ describe('contrato de monstro AD&D 2ª Edição', () => {
     const monster = { ...clone(add2eFixture), extraData: true };
     const result = validateAdd2eMonster(monster);
     expect(result.valid).toBe(false);
-    expect(result.issues.some((issue) => issue.includes('propriedade não reconhecida'))).toBe(true);
+    expect(result.issues.some((issue) => issue.includes('não é reconhecido neste formato'))).toBe(true);
   });
 
   it('exige exatamente um perfil marcado como principal', () => {
@@ -44,10 +44,10 @@ describe('contrato de monstro Shadowlords', () => {
     monster.profiles[0].statistics.attacks[0].name = '';
     monster.narratives.description = '';
     const issues = validateShadowlordsMonster(monster).issues;
-    expect(issues.some((issue) => issue.startsWith('/name:'))).toBe(true);
-    expect(issues.some((issue) => issue.startsWith('/profiles/0/label:'))).toBe(true);
-    expect(issues.some((issue) => issue.startsWith('/profiles/0/statistics/attacks/0/name:'))).toBe(true);
-    expect(issues.some((issue) => issue.startsWith('/narratives/description:'))).toBe(true);
+    expect(issues.some((issue) => issue.startsWith('nome:'))).toBe(true);
+    expect(issues.some((issue) => issue.toLowerCase().includes('label:'))).toBe(true);
+    expect(issues.some((issue) => issue.includes('ataques') && issue.includes('nome:'))).toBe(true);
+    expect(issues.some((issue) => issue.startsWith('narrativas › descrição:'))).toBe(true);
   });
 
   it('rejeita atributos fora do intervalo permitido', () => {
@@ -185,10 +185,16 @@ describe('contrato de monstro Shadowlords', () => {
     expect(validateShadowlordsMonster(lowerBounds).valid).toBe(true);
     const invalidDifficulty = clone(monster);
     invalidDifficulty.profiles[0].statistics.dragon!.breath.difficulty = 12;
-    expect(validateShadowlordsMonster(invalidDifficulty).issues.some((issue) => issue.includes('/difficulty:'))).toBe(true);
+    const difficultyIssues = validateShadowlordsMonster(invalidDifficulty).issues;
+    expect(difficultyIssues).toEqual(expect.arrayContaining([
+      expect.stringContaining('difficulty: o valor precisa ser maior ou igual a 13.'),
+    ]));
     const invalidAirborneLimit = clone(monster);
     invalidAirborneLimit.profiles[0].statistics.dragon!.airbornePhysicalAttackLimit = 2;
-    expect(validateShadowlordsMonster(invalidAirborneLimit).issues.some((issue) => issue.includes('/airbornePhysicalAttackLimit:'))).toBe(true);
+    const airborneIssues = validateShadowlordsMonster(invalidAirborneLimit).issues;
+    expect(airborneIssues).toEqual(expect.arrayContaining([
+      expect.stringContaining('airborne physical attack limit: o valor precisa ser menor ou igual a 1.'),
+    ]));
   });
 
   it('valida pelo discriminador do sistema', () => {
