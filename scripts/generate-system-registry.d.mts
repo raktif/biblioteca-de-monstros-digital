@@ -13,7 +13,7 @@ export interface DiscoveredSystem {
       supportedSchemaVersions: number[];
       contracts: Record<string, string>;
     };
-    portable: { readFormatVersions: number[]; writeFormatVersion: number };
+    portable: { readFormatVersions: number[]; writeFormatVersion: number; contracts?: Record<number, Record<number, string>> };
     fixtures: { validMonster: string };
   };
   schemas: Array<{ version: number; path: string }>;

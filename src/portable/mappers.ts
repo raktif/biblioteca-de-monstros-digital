@@ -1,10 +1,6 @@
 import type { Add2EMonster } from '../../systems/add2e/web/generated/monster-v1';
 import type { ShadowlordsMonster } from '../../systems/shadowlords3e/web/generated/monster-v1';
-import type { Library } from '../infrastructure/libraries';
-import type { PortableLibrary, PortableMonster, PortableMonsterEnvelope, PortableProfile, PortableSource } from './types';
-import { portableIdentity } from './types';
-
-type InternalMonster = Add2EMonster | ShadowlordsMonster;
+import type { PortableMonster, PortableMonsterEnvelope, PortableProfile, PortableSource } from './types';
 type JsonObject = Record<string, unknown>;
 
 function codeOther(value: { code: string; other: string | null }): { code: string; other: string | null } { return { code: value.code === 'deserts' ? 'desert' : value.code, other: value.other }; }
@@ -69,12 +65,4 @@ export function mapShadowlordsMonster(monster: ShadowlordsMonster, imagePath = '
     profiles: monster.profiles.map(shadowlordsProfile), sources: monster.sources.map(source),
   };
   return { format: 'biblioteca-de-monstros-digital.shadowlords3e.monster', formatVersion: 1, kind: 'monster', systemCode: 'shadowlords3e', schemaKey: 'shadowlords3e.monster', schemaVersion: 1, monster: portable };
-}
-
-export function mapLibrary(library: Library, imagePath = 'images/library/cover.webp'): PortableLibrary {
-  return { format: 'biblioteca-de-monstros-digital.library', formatVersion: 1, kind: 'library', ...portableIdentity(library.systemCode), schemaVersion: 1, library: { name: library.name, image: library.imageDataUrl ? { path: imagePath, mediaType: 'image/webp', width: 1, height: 1 } : null } };
-}
-
-export function mapMonster(monster: InternalMonster, imagePath = 'images/monster/main.webp'): PortableMonsterEnvelope {
-  return monster.systemCode === 'add2e' ? mapAdd2eMonster(monster, imagePath) : mapShadowlordsMonster(monster, imagePath);
 }

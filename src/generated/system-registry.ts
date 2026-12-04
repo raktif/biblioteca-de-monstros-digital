@@ -15,9 +15,15 @@ const systemDescriptor0: SystemDescriptor = {
   },
   portable: {
     readFormatVersions: [
-      1
+      1,
+      2
     ],
-    writeFormatVersion: 1
+    writeFormatVersion: 2,
+    contracts: {
+      "2": {
+        "1": "contracts/portable/v2/monster-data-v1.schema.json"
+      }
+    }
   }
 };
 const system0: RegisteredSystem = { descriptor: systemDescriptor0, load: async () => (await import("../../systems/add2e/web/index")).systemModule as unknown as import('../core/systems/system-module').RpgSystemModule };
@@ -36,9 +42,15 @@ const systemDescriptor1: SystemDescriptor = {
   },
   portable: {
     readFormatVersions: [
-      1
+      1,
+      2
     ],
-    writeFormatVersion: 1
+    writeFormatVersion: 2,
+    contracts: {
+      "2": {
+        "1": "contracts/portable/v2/monster-data-v1.schema.json"
+      }
+    }
   }
 };
 const system1: RegisteredSystem = { descriptor: systemDescriptor1, load: async () => (await import("../../systems/shadowlords3e/web/index")).systemModule as unknown as import('../core/systems/system-module').RpgSystemModule };

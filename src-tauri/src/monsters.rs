@@ -37,6 +37,33 @@ pub struct MonsterSummary {
     pub favorite: bool,
 }
 
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PortableImportRecord {
+    pub document: Value,
+    pub image_data_url: Option<String>,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PortableImportBatchResult {
+    pub library_id: String,
+    pub monsters: Vec<MonsterDto>,
+}
+
+struct PreparedPortableMonster {
+    id: String,
+    status: String,
+    document: Value,
+    projection: crate::systems::MonsterProjection,
+    json: String,
+    name: String,
+    sort_name: String,
+    image_path: Option<String>,
+    image: Option<NormalizedLibraryImage>,
+    now: String,
+}
+
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct MonsterListQuery {
@@ -360,6 +387,300 @@ pub async fn monster_create(
         change.finish();
     }
     get_by_id(&pool, state.app_data_dir(), &id).await
+}
+
+#[tauri::command]
+pub async fn portable_import_batch(
+    state: tauri::State<'_, AppState>,
+    library_id: Option<String>,
+    library_name: Option<String>,
+    system_code: String,
+    library_image_data_url: Option<String>,
+    records: Vec<PortableImportRecord>,
+) -> AppResult<PortableImportBatchResult> {
+    if records.len() > 10_000 {
+        return Err(AppError::new(
+            "PACKAGE_IMPORT_FAILED",
+            "A quantidade de monstros do pacote nÃ£o Ã© vÃ¡lida.",
+        ));
+    }
+    if library_id.is_some() == library_name.is_some() {
+        return Err(AppError::new(
+            "PACKAGE_IMPORT_FAILED",
+            "Informe uma biblioteca existente ou os dados de uma nova biblioteca.",
+        ));
+    }
+    let pool = state.writable_pool().await?;
+    let module = crate::system_registry::registry()
+        .require(&system_code)
+        .map_err(|_| {
+            AppError::new(
+                "PACKAGE_SYSTEM_UNAVAILABLE",
+                "O mÃ³dulo do sistema nÃ£o estÃ¡ disponÃ­vel.",
+            )
+        })?;
+    let mut staged = Vec::<StagedImageChange>::new();
+    let mut new_library: Option<(String, String, String, Option<NormalizedLibraryImage>)> = None;
+    let library_id = if let Some(id) = library_id {
+        let row =
+            sqlx::query("SELECT system_code FROM libraries WHERE id = ? AND deleted_at IS NULL")
+                .bind(&id)
+                .fetch_optional(&pool)
+                .await?;
+        let Some(row) = row else {
+            return Err(AppError::new(
+                "LIBRARY_NOT_FOUND",
+                "A biblioteca de destino nÃ£o estÃ¡ disponÃ­vel.",
+            ));
+        };
+        let destination: String = sqlx::Row::try_get(&row, "system_code")?;
+        if destination != system_code {
+            return Err(AppError::new(
+                "PACKAGE_TARGET_SYSTEM_MISMATCH",
+                "O sistema da biblioteca de destino diverge do pacote.",
+            ));
+        }
+        id
+    } else {
+        let name = validate_name(library_name.as_deref().unwrap_or_default())?;
+        let image = library_image_data_url
+            .as_deref()
+            .map(NormalizedLibraryImage::from_data_url)
+            .transpose()?;
+        let id = Uuid::new_v4().to_string();
+        let now = format_time(OffsetDateTime::now_utc())?;
+        if let Some(image) = image.as_ref() {
+            staged.push(StagedImageChange::stage(
+                state.app_data_dir(),
+                &id,
+                Some(image),
+            )?);
+        }
+        new_library = Some((id.clone(), name, now, image));
+        id
+    };
+
+    let mut prepared = Vec::<PreparedPortableMonster>::with_capacity(records.len());
+    for record in records {
+        let mut document = record.document;
+        let status = document
+            .get("status")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_owned();
+        if status != "active" && status != "archived" {
+            for change in &mut staged {
+                change.rollback();
+            }
+            return Err(AppError::new(
+                "PACKAGE_MONSTER_INVALID",
+                "O status do monstro do pacote nÃ£o Ã© exportÃ¡vel.",
+            ));
+        }
+        let name = match validate_name(
+            document
+                .get("name")
+                .and_then(Value::as_str)
+                .unwrap_or_default(),
+        ) {
+            Ok(value) => value,
+            Err(error) => {
+                for change in &mut staged {
+                    change.rollback();
+                }
+                return Err(error);
+            }
+        };
+        document["name"] = json!(name);
+        let id = Uuid::new_v4().to_string();
+        let now = match format_time(OffsetDateTime::now_utc()) {
+            Ok(value) => value,
+            Err(error) => {
+                for change in &mut staged {
+                    change.rollback();
+                }
+                return Err(error);
+            }
+        };
+        let image = match record
+            .image_data_url
+            .as_deref()
+            .map(NormalizedLibraryImage::from_data_url)
+            .transpose()
+        {
+            Ok(value) => value,
+            Err(error) => {
+                for change in &mut staged {
+                    change.rollback();
+                }
+                return Err(error);
+            }
+        };
+        if let Err(error) = set_common_fields(
+            &mut document,
+            &id,
+            &library_id,
+            &system_code,
+            module.descriptor(),
+            &status,
+            1,
+            &now,
+            &now,
+        ) {
+            for change in &mut staged {
+                change.rollback();
+            }
+            return Err(error);
+        }
+        set_image_metadata(&mut document, &id, image.as_ref());
+        let content_hash = match canonical_hash(&document) {
+            Ok(value) => value,
+            Err(error) => {
+                for change in &mut staged {
+                    change.rollback();
+                }
+                return Err(error);
+            }
+        };
+        document["contentHash"] = Value::String(content_hash);
+        if let Err(error) = validate_monster(&document) {
+            for change in &mut staged {
+                change.rollback();
+            }
+            return Err(error);
+        }
+        let projection = match module.project(&document) {
+            Ok(value) => monster_projection::normalize_projection(value),
+            Err(error) => {
+                for change in &mut staged {
+                    change.rollback();
+                }
+                return Err(error);
+            }
+        };
+        let json = match serde_json::to_string(&document) {
+            Ok(value) => value,
+            Err(_) => {
+                for change in &mut staged {
+                    change.rollback();
+                }
+                return Err(AppError::new(
+                    "PACKAGE_IMPORT_FAILED",
+                    "Falha de serializa??o do documento importado.",
+                ));
+            }
+        };
+        let sort_name = normalize_sort_name(&name);
+        if let Some(image) = image.as_ref() {
+            match stage_monster_image(state.app_data_dir(), &id, Some(image)) {
+                Ok(change) => staged.push(change),
+                Err(error) => {
+                    for change in &mut staged {
+                        change.rollback();
+                    }
+                    return Err(error);
+                }
+            }
+        }
+        let image_path = image.as_ref().map(|_| monster_image_path(&id));
+        prepared.push(PreparedPortableMonster {
+            id,
+            status,
+            document,
+            projection,
+            json,
+            name,
+            sort_name,
+            image_path,
+            image,
+            now,
+        });
+    }
+
+    let mut transaction = match pool.begin().await {
+        Ok(transaction) => transaction,
+        Err(error) => {
+            for change in &mut staged {
+                change.rollback();
+            }
+            return Err(error.into());
+        }
+    };
+    if let Some((id, name, now, image)) = new_library.as_ref() {
+        let path = image
+            .as_ref()
+            .map(|_| format!("images/libraries/{id}/cover.webp"));
+        let result = sqlx::query("INSERT INTO libraries (id, system_code, name, sort_name, image_path, image_hash, image_width, image_height, crop_x, crop_y, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0.5, 0.5, ?, ?)")
+            .bind(id).bind(&system_code).bind(name).bind(normalize_sort_name(name)).bind(&path)
+            .bind(image.as_ref().map(|item| item.sha256.as_str()))
+            .bind(image.as_ref().map(|item| i64::from(item.width))).bind(image.as_ref().map(|item| i64::from(item.height)))
+            .bind(now).bind(now).execute(&mut *transaction).await;
+        if let Err(error) = result {
+            let _ = transaction.rollback().await;
+            for change in &mut staged {
+                change.rollback();
+            }
+            return Err(error.into());
+        }
+    }
+    for item in &prepared {
+        let result = sqlx::query("INSERT INTO monsters (id, library_id, name, sort_name, status, schema_key, schema_version, document_json, image_path, thumbnail_path, image_hash, image_width, image_height, content_hash, created_at, updated_at, row_version) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)")
+            .bind(&item.id).bind(&library_id).bind(&item.name).bind(&item.sort_name).bind(&item.status)
+            .bind(item.document.get("schemaKey").and_then(Value::as_str).ok_or_else(invalid_document)?)
+            .bind(item.document.get("schemaVersion").and_then(Value::as_i64).ok_or_else(invalid_document)?)
+            .bind(&item.json).bind(&item.image_path).bind(item.image_path.as_ref().map(|path| path.replace("main.webp", "thumb.webp")))
+            .bind(item.image.as_ref().map(|image| image.sha256.as_str()))
+            .bind(item.image.as_ref().map(|image| i64::from(image.width))).bind(item.image.as_ref().map(|image| i64::from(image.height)))
+            .bind(item.document.get("contentHash").and_then(Value::as_str).unwrap_or_default()).bind(&item.now).bind(&item.now)
+            .execute(&mut *transaction).await;
+        if let Err(error) = result {
+            let _ = transaction.rollback().await;
+            for change in &mut staged {
+                change.rollback();
+            }
+            return Err(error.into());
+        }
+        if let Err(error) = sync_profiles(&mut transaction, &item.id, &item.document).await {
+            let _ = transaction.rollback().await;
+            for change in &mut staged {
+                change.rollback();
+            }
+            return Err(error);
+        }
+        if let Err(error) = write_projection(&mut transaction, &item.id, &item.projection).await {
+            let _ = transaction.rollback().await;
+            for change in &mut staged {
+                change.rollback();
+            }
+            return Err(error);
+        }
+    }
+    for index in 0..staged.len() {
+        if let Err(error) = staged[index].apply() {
+            let _ = transaction.rollback().await;
+            for staged_change in &mut staged {
+                staged_change.rollback();
+            }
+            return Err(error);
+        }
+    }
+    if let Err(error) = transaction.commit().await {
+        for change in &mut staged {
+            change.rollback();
+        }
+        return Err(error.into());
+    }
+    for change in staged {
+        change.finish();
+    }
+    let mut monsters = Vec::with_capacity(prepared.len());
+    for item in prepared {
+        monsters.push(get_by_id(&pool, state.app_data_dir(), &item.id).await?);
+    }
+    Ok(PortableImportBatchResult {
+        library_id,
+        monsters,
+    })
 }
 
 #[tauri::command]

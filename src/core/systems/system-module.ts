@@ -16,6 +16,7 @@ export interface SystemDescriptor {
   portable: {
     readFormatVersions: readonly number[];
     writeFormatVersion: number;
+    contracts?: Readonly<Record<number, Readonly<Record<number, string>>>>;
   };
 }
 

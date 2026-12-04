@@ -13,6 +13,7 @@ import { mapPortableShadowlords } from '../../../src/portable/import-mappers';
 import { validatePortableMonster } from '../../../src/portable/validation';
 import type { ShadowlordsMonster } from './generated/monster-v1';
 import type { MonsterRecord } from '../../../src/infrastructure/monsters';
+import { validatePortableFormat2DataV1 } from './generated/validators';
 
 const descriptor = systemDescriptors.find((entry) => entry.code === 'shadowlords3e');
 if (!descriptor) throw new Error('SYSTEM_MANIFEST_INVALID: descritor shadowlords3e ausente do registry gerado.');
@@ -46,19 +47,45 @@ const facets: readonly FacetDefinition[] = [
   { key: 'activity_period', label: 'Período de atividade', selection: 'multi', options: activityOptions.map(([value, label]) => ({ value, label })), valuesFromSummary: (summary) => (summary as { facets?: Record<string, string[]> }).facets?.activity_period ?? [] },
 ];
 
+function exportV2(document: ShadowlordsMonster, imagePath: string): unknown {
+  const legacy = mapShadowlordsMonster(document, imagePath);
+  const { name, status, image, ...data } = legacy.monster;
+  return { format: 'biblioteca-de-monstros-digital.monster', formatVersion: 2, kind: 'monster', systemCode: descriptor!.code, schemaKey: descriptor!.monster.schemaKey, schemaVersion: descriptor!.monster.currentSchemaVersion, monster: { name, status, image, data } };
+}
+
+function validateV2(value: any) {
+  const envelope = value?.monster;
+  const validEnvelope = value?.format === 'biblioteca-de-monstros-digital.monster' && value?.formatVersion === 2 && value?.kind === 'monster' && value?.systemCode === descriptor!.code && value?.schemaKey === descriptor!.monster.schemaKey && Number.isInteger(value?.schemaVersion) && descriptor!.monster.supportedSchemaVersions.includes(value.schemaVersion) && descriptor!.portable.readFormatVersions.includes(2) && typeof envelope?.name === 'string' && ['active', 'archived'].includes(envelope?.status) && (envelope?.image === null || typeof envelope?.image === 'object');
+  const validData = validatePortableFormat2DataV1(envelope?.data);
+  return { valid: validEnvelope && validData, issues: [...(validEnvelope ? [] : [{ code: 'PACKAGE_MONSTER_INVALID', path: '', message: 'Envelope de monstro v2 inv??lido.' }]), ...(!validData ? [{ code: 'PACKAGE_CODEC_VALIDATION_FAILED', path: '/monster/data', message: 'Dados Shadowlords v2 inv??lidos.' }] : [])] };
+}
+
+function normalizeImported(value: ShadowlordsMonster): ShadowlordsMonster {
+  for (const profile of value.profiles) {
+    profile.specialDefensesSummary ||= 'NÃ£o informado';
+    profile.magicProtectionSummary ||= 'NÃ£o informado';
+    if (profile.statistics.activeDefense.enabled && !profile.statistics.activeDefense.restrictions) profile.statistics.activeDefense.restrictions = 'NÃ£o especificado';
+  }
+  return value;
+}
+
 const portable: PortableCodec<ShadowlordsMonster> = {
-  exportMonster: (document, imagePath) => mapShadowlordsMonster(document, imagePath),
+  exportMonster: (document, imagePath) => exportV2(document, imagePath),
   importMonster: (envelope, context) => {
-    const imported = mapPortableShadowlords(envelope as Parameters<typeof mapPortableShadowlords>[0], {
-      libraryId: context.libraryId,
-      now: context.now,
-      createId: context.nextId,
-    });
-    return { ...imported, id: context.monsterId };
+    if ((envelope as { formatVersion?: number }).formatVersion === 2) {
+      const v2 = envelope as any;
+      const monster = v2.monster;
+      const legacy = { format: 'biblioteca-de-monstros-digital.shadowlords3e.monster', formatVersion: 1, kind: 'monster', systemCode: v2.systemCode, schemaKey: v2.schemaKey, schemaVersion: v2.schemaVersion, monster: { ...monster.data, name: monster.name, status: monster.status, image: monster.image } };
+      const imported = mapPortableShadowlords(legacy as Parameters<typeof mapPortableShadowlords>[0], { libraryId: context.libraryId, now: context.now, createId: context.nextId });
+      return { ...normalizeImported(imported), id: context.monsterId };
+    }
+    const imported = mapPortableShadowlords(envelope as Parameters<typeof mapPortableShadowlords>[0], { libraryId: context.libraryId, now: context.now, createId: context.nextId });
+    return { ...normalizeImported(imported), id: context.monsterId };
   },
   validatePortable: (value, formatVersion) => formatVersion === 1
     ? toContractValidation(validatePortableMonster(value))
-    : { valid: false, issues: [{ code: 'PORTABLE_FORMAT_UNSUPPORTED', path: '/formatVersion', message: 'Formato portátil não suportado.' }] },
+    : formatVersion === 2 ? validateV2(value)
+    : { valid: false, issues: [{ code: 'PORTABLE_FORMAT_UNSUPPORTED', path: '/formatVersion', message: 'Formato port??til n??o suportado.' }] },
 };
 
 function project(document: ShadowlordsMonster) {

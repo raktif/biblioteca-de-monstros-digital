@@ -1,4 +1,4 @@
-import { validateAdd2ePortable, validateManifestPortable, validateLibraryPortable, validateShadowlordsPortable } from '../generated/ajv-portable-validators';
+import { validateAdd2ePortable, validateManifestPortable, validateLibraryPortable, validateShadowlordsPortable, validatePortableV2Manifest, validatePortableV2Library, validatePortableV2Monster } from '../generated/ajv-portable-validators';
 import { formatValidationErrors } from '../domain/validation-messages';
 import type { PortableMonsterEnvelope, PortableManifest, PortableLibrary } from './types';
 
@@ -34,6 +34,10 @@ function semanticMonster(value: unknown): string[] {
 }
 
 export function validatePortableMonster(value: unknown): PortableValidation {
+  if ((value as { formatVersion?: number })?.formatVersion === 2) {
+    const valid = validatePortableV2Monster(value);
+    return { valid, issues: issuesOf(validatePortableV2Monster.errors, value) };
+  }
   const validator = (value as { systemCode?: string })?.systemCode === 'add2e' ? validateAdd2e : validateShadowlords;
   const valid = validator(value);
   const issues = [...issuesOf(validator.errors, value), ...semanticMonster(value)];
@@ -41,11 +45,19 @@ export function validatePortableMonster(value: unknown): PortableValidation {
 }
 
 export function validatePortableLibrary(value: unknown): PortableValidation {
+  if ((value as { formatVersion?: number })?.formatVersion === 2) {
+    const valid = validatePortableV2Library(value);
+    return { valid, issues: issuesOf(validatePortableV2Library.errors, value) };
+  }
   const valid = validateLibrary(value);
   return { valid: valid && !validateLibrary.errors?.length, issues: issuesOf(validateLibrary.errors, value) };
 }
 
 export function validatePortableManifest(value: unknown): PortableValidation {
+  if ((value as { formatVersion?: number })?.formatVersion === 2) {
+    const valid = validatePortableV2Manifest(value);
+    return { valid, issues: issuesOf(validatePortableV2Manifest.errors, value) };
+  }
   const valid = validateManifest(value);
   return { valid: valid && !validateManifest.errors?.length, issues: issuesOf(validateManifest.errors, value) };
 }

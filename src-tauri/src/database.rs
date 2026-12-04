@@ -110,6 +110,7 @@ impl AppState {
             .await?;
 
         sync_system_catalog(&pool, system_registry::registry()).await?;
+        crate::images::recover_crash_orphans(&pool, &self.app_data_dir).await?;
         let projection_ready =
             crate::monster_projection::run_backfill(&pool, system_registry::registry()).await?;
         if projection_ready {

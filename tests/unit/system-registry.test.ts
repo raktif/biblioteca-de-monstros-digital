@@ -5,7 +5,7 @@ import { SystemRegistry } from '../../src/core/systems/registry';
 describe('registro gerado de sistemas', () => {
   it('publica descritores síncronos em ordem determinística', () => {
     expect(systemDescriptors.map(({ code }) => code)).toEqual(['add2e', 'shadowlords3e']);
-    expect(systemDescriptors.every(({ portable }) => portable.writeFormatVersion === 1)).toBe(true);
+    expect(systemDescriptors.every(({ portable }) => portable.writeFormatVersion === 2 && portable.readFormatVersions.includes(1) && portable.readFormatVersions.includes(2))).toBe(true);
   });
 
   it('resolve os componentes sob demanda e preserva o descritor do módulo', async () => {
@@ -15,7 +15,7 @@ describe('registro gerado de sistemas', () => {
     expect(() => registry.require('unknown')).toThrow('SYSTEM_NOT_INSTALLED');
     const module = await registry.load('shadowlords3e');
     expect(module.descriptor.code).toBe('shadowlords3e');
-    expect(module.descriptor.portable.writeFormatVersion).toBe(1);
+    expect(module.descriptor.portable.writeFormatVersion).toBe(2);
   });
 
   it('rejeita códigos duplicados', () => {

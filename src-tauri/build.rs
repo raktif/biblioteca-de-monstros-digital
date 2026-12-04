@@ -226,6 +226,50 @@ fn load_systems(project_root: &Path) -> Vec<System> {
             read_format_versions.contains(&write_format_version),
             "writeFormatVersion must be readable"
         );
+        if let Some(portable_contracts) = portable.get("contracts") {
+            for format_version in read_format_versions
+                .iter()
+                .copied()
+                .filter(|version| *version >= 2)
+            {
+                let format_key = format_version.to_string();
+                let contracts = portable_contracts
+                    .get(&format_key)
+                    .and_then(Value::as_object)
+                    .unwrap_or_else(|| {
+                        panic!("portable.contracts.{format_version} required for {code}")
+                    });
+                assert_eq!(
+                    contracts.len(),
+                    supported_schema_versions.len(),
+                    "portable contracts must cover every supported schema version for {code}"
+                );
+                for schema_version in &supported_schema_versions {
+                    let schema_key = schema_version.to_string();
+                    let value = contracts
+                        .get(&schema_key)
+                        .unwrap_or_else(|| panic!("portable contract missing: {code} format {format_version} schema {schema_version}"));
+                    let schema_path = resolve_declared_file(
+                        project_root,
+                        &directory,
+                        value,
+                        "portable schema contract",
+                    );
+                    println!("cargo:rerun-if-changed={}", schema_path.display());
+                    let schema: Value = serde_json::from_slice(
+                        &fs::read(&schema_path).expect("portable schema must be readable"),
+                    )
+                    .expect("portable schema must be valid JSON");
+                    validator_for(&schema)
+                        .expect("portable schema must be a supported JSON Schema");
+                }
+            }
+        } else {
+            assert!(
+                !read_format_versions.iter().any(|version| *version >= 2),
+                "portable.contracts required when reading portable format v2 for {code}"
+            );
+        }
         let fixtures = manifest
             .get("fixtures")
             .expect("fixtures declaration required");

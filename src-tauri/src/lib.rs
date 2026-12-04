@@ -6,7 +6,6 @@ mod libraries;
 mod monster_projection;
 mod monster_validation;
 mod monsters;
-mod package_io;
 #[allow(dead_code)]
 mod portable;
 #[allow(dead_code)]
@@ -164,6 +163,7 @@ pub fn run() {
             monsters::monster_list,
             monsters::monster_get,
             monsters::monster_create,
+            monsters::portable_import_batch,
             monsters::monster_update,
             monsters::monster_set_archived,
             monsters::monster_move_to_trash,

@@ -32,5 +32,3 @@ export function mapPortableShadowlords(envelope: PortableMonsterEnvelope, contex
   }
   return result as ShadowlordsMonster;
 }
-
-export function mapPortableMonster(envelope: PortableMonsterEnvelope, context: ImportContext): Add2EMonster | ShadowlordsMonster { return envelope.systemCode === 'add2e' ? mapPortableAdd2e(envelope, context) : mapPortableShadowlords(envelope, context); }

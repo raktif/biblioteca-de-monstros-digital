@@ -64,6 +64,13 @@ function validateDescriptor(manifest, directoryCode) {
   if (!Number.isInteger(manifest.portable.writeFormatVersion) || !readFormatVersions.includes(manifest.portable.writeFormatVersion)) {
     fail(`${directoryCode}: writeFormatVersion deve estar entre readFormatVersions.`);
   }
+  const portableContracts = manifest.portable.contracts ?? {};
+  for (const formatVersion of readFormatVersions.filter((version) => version >= 2)) {
+    const contracts = portableContracts[String(formatVersion)];
+    if (!contracts || typeof contracts !== 'object' || Array.isArray(contracts)) fail(`${directoryCode}: portable.contracts.${formatVersion} obrigatÃ³rio.`);
+    const versions = Object.keys(contracts).map(Number).sort((a, b) => a - b);
+    if (versions.length !== schemaVersions.length || versions.some((version, index) => version !== schemaVersions[index])) fail(`${directoryCode}: portable.contracts.${formatVersion} deve declarar cada schemaVersion suportada.`);
+  }
   if (!manifest.fixtures || typeof manifest.fixtures.validMonster !== 'string') fail(`${directoryCode}: fixtures.validMonster obrigatório.`);
   return {
     manifestVersion: 1,
@@ -76,7 +83,7 @@ function validateDescriptor(manifest, directoryCode) {
       supportedSchemaVersions: schemaVersions,
       contracts: manifest.monster.contracts,
     },
-    portable: { readFormatVersions, writeFormatVersion: manifest.portable.writeFormatVersion },
+    portable: { readFormatVersions, writeFormatVersion: manifest.portable.writeFormatVersion, contracts: portableContracts },
     fixtures: manifest.fixtures,
   };
 }
@@ -119,6 +126,17 @@ export async function discoverSystems(systemsRoot = defaultSystemsRoot) {
     } catch (error) {
       if (error.code !== 'ENOENT') fail(`${code}: schema comum inválido (${error.message}).`);
     }
+    const portableSchemas = [];
+    for (const formatVersion of manifest.portable.readFormatVersions.filter((version) => version >= 2)) {
+      for (const schemaVersion of manifest.monster.supportedSchemaVersions) {
+        const portablePath = manifest.portable.contracts[String(formatVersion)][String(schemaVersion)];
+        const resolved = await requireFile(allowedRoot, systemRoot, portablePath, `portable.contracts.${formatVersion}.${schemaVersion}`, code);
+        let schema;
+        try { schema = JSON.parse(await readFile(resolved, 'utf8')); } catch { fail(`${code}: portable schema ${formatVersion}/${schemaVersion} invÃ¡lido.`); }
+        try { ajv.compile(schema); } catch (error) { fail(`${code}: portable schema ${formatVersion}/${schemaVersion} invÃ¡lido (${error.message}).`); }
+        portableSchemas.push({ formatVersion, schemaVersion, path: portablePath });
+      }
+    }
     for (const version of manifest.monster.supportedSchemaVersions) {
       const schemaPath = manifest.monster.contracts[String(version)];
       const resolved = await requireFile(allowedRoot, systemRoot, schemaPath, `monster.contracts.${version}`, code);
@@ -135,7 +153,7 @@ export async function discoverSystems(systemsRoot = defaultSystemsRoot) {
       if (!validate(fixture)) fail(`${code}: fixture inválida para schema ${version}: ${ajv.errorsText(validate.errors)}`);
     }
     for (const schema of schemas) delete schema.schema;
-    entries.push({ code, systemRoot, manifestPath, manifest, schemas });
+    entries.push({ code, systemRoot, manifestPath, manifest, schemas, portableSchemas });
   }
   const codes = new Set();
   const schemas = new Set();

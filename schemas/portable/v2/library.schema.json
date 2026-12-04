@@ -1,0 +1,73 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://biblioteca-de-monstros-digital.local/schemas/portable/v2/library.schema.json",
+  "title": "Envelope portátil de biblioteca BMD v2",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "format",
+    "formatVersion",
+    "kind",
+    "systemCode",
+    "schemaKey",
+    "schemaVersion",
+    "library"
+  ],
+  "properties": {
+    "format": {
+      "const": "biblioteca-de-monstros-digital.library"
+    },
+    "formatVersion": {
+      "const": 2
+    },
+    "kind": {
+      "const": "library"
+    },
+    "systemCode": {
+      "$ref": "common.schema.json#/$defs/systemCode"
+    },
+    "schemaKey": {
+      "$ref": "common.schema.json#/$defs/schemaKey"
+    },
+    "schemaVersion": {
+      "$ref": "common.schema.json#/$defs/schemaVersion"
+    },
+    "library": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "image",
+        "monsters"
+      ],
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "pattern": ".*\\S.*"
+        },
+        "image": {
+          "oneOf": [
+            {
+              "$ref": "common.schema.json#/$defs/imageRef"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "monsters": {
+          "type": "array",
+          "maxItems": 10000,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^monsters/[0-9]{6}\\.monster\\.json$",
+            "maxLength": 40
+          }
+        }
+      }
+    }
+  }
+}
