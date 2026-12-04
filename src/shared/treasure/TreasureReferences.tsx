@@ -1,7 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react';
-import { formatTreasurePresence, treasureCatalogs, type TreasureCatalog, type TreasureCode } from '../domain/treasure-catalogs';
-import { parseTreasureReferences } from '../domain/treasure-references';
-import type { MonsterSystemCode } from '../domain/monster-systems';
+import { formatTreasurePresence, type TreasureCatalog, type TreasureCode } from './types';
+import type { TreasureReferenceSegment } from './parse-alphabetic-references';
 
 function TreasureDetails({ catalog, code }: { catalog: TreasureCatalog; code: TreasureCode }) {
   const entry = catalog.entries[code];
@@ -17,9 +16,14 @@ function TreasureDetails({ catalog, code }: { catalog: TreasureCatalog; code: Tr
   </div>;
 }
 
-export function TreasureReferences({ value, systemCode }: { value: string; systemCode: MonsterSystemCode }) {
-  const catalog = treasureCatalogs[systemCode];
-  const segments = parseTreasureReferences(value);
+interface Props {
+  value: string;
+  catalog: TreasureCatalog;
+  parseReferences: (value: string) => TreasureReferenceSegment[];
+}
+
+export function TreasureReferences({ value, catalog, parseReferences }: Props) {
+  const segments = parseReferences(value);
   const [openCode, setOpenCode] = useState<TreasureCode | null>(null);
   const closeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const id = useId();

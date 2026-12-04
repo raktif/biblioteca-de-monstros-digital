@@ -83,6 +83,7 @@ export interface FacetDefinition {
   label: string;
   selection: 'single' | 'multi';
   options: readonly { value: string; label: string }[];
+  valuesFromSummary(summary: unknown): readonly string[];
 }
 
 export interface PortableCodec<TDocument extends CoreMonsterDocument> {

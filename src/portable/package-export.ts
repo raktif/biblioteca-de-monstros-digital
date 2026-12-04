@@ -5,6 +5,7 @@ import { listLibraries } from '../infrastructure/libraries';
 import { buildManifest } from './manifest';
 import { mapLibrary, mapMonster } from './mappers';
 import type { PortableImageRef, PortableManifest } from './types';
+import { portableIdentity } from './types';
 
 type FileEntry = { path: string; role: PortableManifest['files'][number]['role']; mediaType: string; bytes: Uint8Array };
 interface ZipTree {
@@ -59,7 +60,7 @@ async function sha256(bytes: Uint8Array): Promise<string> {
 
 async function packageBytes(kind: 'library' | 'monster', systemCode: Library['systemCode'], entries: FileEntry[], monsters: MonsterRecord[], libraryCount: number, onProgress?: ProgressCallback): Promise<Uint8Array> {
   const files = await Promise.all(entries.map(async (entry) => ({ path: entry.path, role: entry.role, mediaType: entry.mediaType, size: entry.bytes.length, sha256: await sha256(entry.bytes) })));
-  const manifest = buildManifest({ packageKind: kind, systemCode, schemaKey: `${systemCode}.monster`, schemaVersion: 1, exportedAt: new Date().toISOString(), generatorVersion: '1.0.0', libraries: libraryCount, monsters: monsters.length, activeMonsters: monsters.filter((item) => item.document.status === 'active').length, archivedMonsters: monsters.filter((item) => item.document.status === 'archived').length, images: entries.filter((item) => item.role.endsWith('-image')).length, files });
+  const manifest = buildManifest({ packageKind: kind, ...portableIdentity(systemCode), schemaVersion: 1, exportedAt: new Date().toISOString(), generatorVersion: '1.0.0', libraries: libraryCount, monsters: monsters.length, activeMonsters: monsters.filter((item) => item.document.status === 'active').length, archivedMonsters: monsters.filter((item) => item.document.status === 'archived').length, images: entries.filter((item) => item.role.endsWith('-image')).length, files });
   const zipFiles: ZipTree = {};
   addZipEntry(zipFiles, 'manifest.json', encodeJson(manifest));
   for (const entry of entries) addZipEntry(zipFiles, entry.path, entry.bytes);

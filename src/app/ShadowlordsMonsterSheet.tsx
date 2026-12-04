@@ -1,14 +1,16 @@
 import { useState } from 'react';
+import type { ReactNode } from 'react';
 import type { Profile, ShadowlordsMonster } from '../generated/shadowlords3e-monster';
 import type { MonsterRecord } from '../infrastructure/monsters';
 import { LimitedMarkdown } from './LimitedMarkdown';
-import { FavoriteStar } from './FavoriteStar';
-import { TreasureReferences } from './TreasureReferences';
+import { TreasureReferences } from '../shared/treasure/TreasureReferences';
+import { parseAlphabeticTreasureReferences } from '../shared/treasure/parse-alphabetic-references';
+import { shadowlordsTreasureCatalog } from '../../systems/shadowlords3e/web/treasure/catalog';
 import { activityOptions, climateOptions, damageTypeOptions, dietOptions, frequencyOptions, organizationOptions, sizeOptions, terrainOptions, traitCategoryOptions, spellModeOptions, breathShapeOptions, saveAttributeOptions } from '../domain/shadowlords-vocabularies';
 
 type Props = {
   record: Omit<MonsterRecord, 'document'> & { document: ShadowlordsMonster };
-  onClose: () => void; onEdit: () => void; onArchive: (archived: boolean) => void; onTrash: () => void; onExport: () => void; favorite: boolean; onToggleFavorite: () => void;
+  onClose: () => void; onEdit: () => void; onArchive: (archived: boolean) => void; onTrash: () => void; onExport: () => void; titleAccessory: ReactNode;
 };
 
 const attributeNames: Record<keyof Profile['statistics']['attributes'], string> = { for: 'FOR', agi: 'AGI', sau: 'SAÚ', int: 'INT', sab: 'SAB', per: 'PER' };
@@ -64,7 +66,7 @@ function ProfileDetailValue({ value, fieldKey = '', parentKey = '', omittedRootF
 
 function renderProfileDetail(profile: Profile, omittedRootFields: Set<string>) { return <ProfileDetailValue value={profile} omittedRootFields={omittedRootFields} isRoot />; }
 
-export function ShadowlordsMonsterSheet({ record, onClose, onEdit, onArchive, onTrash, onExport, favorite, onToggleFavorite }: Props) {
+export function ShadowlordsMonsterSheet({ record, onClose, onEdit, onArchive, onTrash, onExport, titleAccessory }: Props) {
   const document = record.document;
   const [profileId, setProfileId] = useState(document.profiles.find((p) => p.isPrimary)?.id ?? document.profiles[0].id);
   const [imageOpen, setImageOpen] = useState(false);
@@ -84,7 +86,7 @@ export function ShadowlordsMonsterSheet({ record, onClose, onEdit, onArchive, on
   const variantProfiles = document.profiles.filter((item) => item.id !== profile.id);
   return <div className="monster-sheet-overlay"><article className="monster-sheet" role="dialog" aria-modal="true" aria-labelledby="shadowlords-sheet-title">
     <header className="monster-sheet-header"><button className="back-link" onClick={onClose}>← Voltar à biblioteca</button><div className="sheet-actions"><button className="secondary-button" onClick={onEdit}>Editar</button><button className="secondary-button" onClick={() => onArchive(!archived)}>{archived ? 'Desarquivar' : 'Arquivar'}</button><button className="danger-button" onClick={onTrash}>Remover</button><button className="secondary-button" onClick={onExport}>Exportar</button></div></header>
-    <div className="monster-sheet-body shadowlords-sheet-body"><div className={record.imageDataUrl ? 'shadowlords-identity has-image' : 'shadowlords-identity'}><div><p className="kicker">SHADOWLORDS MINI SYSTEM 3E <span className={archived ? 'sheet-status archived' : 'sheet-status'}>{archived ? 'ARQUIVADO' : 'ATIVO'}</span></p><h1 id="shadowlords-sheet-title" className="monster-title-with-favorite">{document.name}<FavoriteStar favorite={favorite} onToggle={onToggleFavorite} label={document.name} /></h1>{document.descriptors.length > 0 && <p className="monster-category">{document.descriptors.join(' · ')}</p>}<section className="shadowlords-general-lines">{generalFields.filter(([, value]) => value.trim()).map(([label, value]) => <div key={label}><strong>{label}</strong><span>{label === 'Tesouro' ? <TreasureReferences value={value} systemCode="shadowlords3e" /> : value}</span></div>)}</section></div>
+    <div className="monster-sheet-body shadowlords-sheet-body"><div className={record.imageDataUrl ? 'shadowlords-identity has-image' : 'shadowlords-identity'}><div><p className="kicker">SHADOWLORDS MINI SYSTEM 3E <span className={archived ? 'sheet-status archived' : 'sheet-status'}>{archived ? 'ARQUIVADO' : 'ATIVO'}</span></p><h1 id="shadowlords-sheet-title" className="monster-title-with-favorite">{document.name}{titleAccessory}</h1>{document.descriptors.length > 0 && <p className="monster-category">{document.descriptors.join(' · ')}</p>}<section className="shadowlords-general-lines">{generalFields.filter(([, value]) => value.trim()).map(([label, value]) => <div key={label}><strong>{label}</strong><span>{label === 'Tesouro' ? <TreasureReferences value={value} catalog={shadowlordsTreasureCatalog} parseReferences={parseAlphabeticTreasureReferences} /> : value}</span></div>)}</section></div>
         {record.imageDataUrl && <button className="monster-sheet-image" onClick={() => setImageOpen(true)} aria-label="Ampliar imagem"><img src={record.imageDataUrl} alt={`Imagem de ${document.name}`} /><span>Ampliar imagem</span></button>}
       </div>
       {document.profiles.length > 1 && <div className="profile-switcher" role="tablist" aria-label="Selecionar perfil">{document.profiles.map((p) => <button role="tab" aria-selected={p.id === profile.id} className={p.id === profile.id ? 'profile-tab selected' : 'profile-tab'} key={p.id} onClick={() => setProfileId(p.id)}>{p.label}{p.isPrimary ? ' ★' : ''}</button>)}</div>}

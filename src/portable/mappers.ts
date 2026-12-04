@@ -2,6 +2,7 @@ import type { Add2EMonster } from '../generated/add2e-monster';
 import type { ShadowlordsMonster } from '../generated/shadowlords3e-monster';
 import type { Library } from '../infrastructure/libraries';
 import type { PortableLibrary, PortableMonster, PortableMonsterEnvelope, PortableProfile, PortableSource } from './types';
+import { portableIdentity } from './types';
 
 type InternalMonster = Add2EMonster | ShadowlordsMonster;
 type JsonObject = Record<string, unknown>;
@@ -71,7 +72,7 @@ export function mapShadowlordsMonster(monster: ShadowlordsMonster, imagePath = '
 }
 
 export function mapLibrary(library: Library, imagePath = 'images/library/cover.webp'): PortableLibrary {
-  return { format: 'biblioteca-de-monstros-digital.library', formatVersion: 1, kind: 'library', systemCode: library.systemCode, schemaKey: `${library.systemCode}.monster`, schemaVersion: 1, library: { name: library.name, image: library.imageDataUrl ? { path: imagePath, mediaType: 'image/webp', width: 1, height: 1 } : null } };
+  return { format: 'biblioteca-de-monstros-digital.library', formatVersion: 1, kind: 'library', ...portableIdentity(library.systemCode), schemaVersion: 1, library: { name: library.name, image: library.imageDataUrl ? { path: imagePath, mediaType: 'image/webp', width: 1, height: 1 } : null } };
 }
 
 export function mapMonster(monster: InternalMonster, imagePath = 'images/monster/main.webp'): PortableMonsterEnvelope {

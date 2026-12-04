@@ -1,0 +1,12 @@
+.app-shell {
+  --module-row-alt: #f4f5f7;
+  --module-accent: #122c4a;
+  --module-text: #c8d5cb;
+  --module-border: #3c4d43;
+}
+
+.app-shell[data-theme="night"] {
+  --module-row-alt: #24332d;
+  --module-text: #c8d5cb;
+  --module-border: #3c4d43;
+}

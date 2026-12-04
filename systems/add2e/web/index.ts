@@ -1,4 +1,5 @@
 import { createElement, type ComponentType } from 'react';
+import './styles.css';
 import { systemDescriptors } from '../../../src/generated/system-registry';
 import { MonsterForm } from '../../../src/app/MonsterForm';
 import { MonsterSheet } from '../../../src/app/MonsterSheet';
@@ -32,8 +33,7 @@ const Editor: ComponentType<SystemEditorProps<Add2EMonster>> = (props) => {
 
 const Viewer: ComponentType<SystemViewerProps<Add2EMonster>> = (props) => createElement(MonsterSheet, {
   record: props.record as unknown as Omit<MonsterRecord, 'document'> & { document: Add2EMonster },
-  favorite: false,
-  onToggleFavorite: () => undefined,
+  titleAccessory: props.titleAccessory,
   onClose: props.onClose,
   onEdit: props.onEdit,
   onArchive: props.onArchive,
@@ -42,8 +42,8 @@ const Viewer: ComponentType<SystemViewerProps<Add2EMonster>> = (props) => create
 });
 
 const facets: readonly FacetDefinition[] = [
-  { key: 'terrain', label: 'Terreno', selection: 'multi', options: add2eTerrainOptions.map(([value, label]) => ({ value, label })) },
-  { key: 'activity_period', label: 'Período', selection: 'multi', options: add2eActivityOptions.map(([value, label]) => ({ value, label })) },
+  { key: 'terrain', label: 'Terreno', selection: 'multi', options: add2eTerrainOptions.map(([value, label]) => ({ value, label })), valuesFromSummary: (summary) => Array.isArray((summary as { terrains?: unknown }).terrains) ? (summary as { terrains: string[] }).terrains : [] },
+  { key: 'activity_period', label: 'Período de atividade', selection: 'multi', options: add2eActivityOptions.map(([value, label]) => ({ value, label })), valuesFromSummary: (summary) => Array.isArray((summary as { activityPeriods?: unknown }).activityPeriods) ? (summary as { activityPeriods: string[] }).activityPeriods : [] },
 ];
 
 const portable: PortableCodec<Add2EMonster> = {

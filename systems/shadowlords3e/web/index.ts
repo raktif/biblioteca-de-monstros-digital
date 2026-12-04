@@ -1,4 +1,5 @@
 import { createElement, type ComponentType } from 'react';
+import './styles.css';
 import { systemDescriptors } from '../../../src/generated/system-registry';
 import { ShadowlordsMonsterForm } from '../../../src/app/ShadowlordsMonsterForm';
 import { ShadowlordsMonsterSheet } from '../../../src/app/ShadowlordsMonsterSheet';
@@ -32,8 +33,7 @@ const Editor: ComponentType<SystemEditorProps<ShadowlordsMonster>> = (props) => 
 
 const Viewer: ComponentType<SystemViewerProps<ShadowlordsMonster>> = (props) => createElement(ShadowlordsMonsterSheet, {
   record: props.record as unknown as Omit<MonsterRecord, 'document'> & { document: ShadowlordsMonster },
-  favorite: false,
-  onToggleFavorite: () => undefined,
+  titleAccessory: props.titleAccessory,
   onClose: props.onClose,
   onEdit: props.onEdit,
   onArchive: props.onArchive,
@@ -42,8 +42,8 @@ const Viewer: ComponentType<SystemViewerProps<ShadowlordsMonster>> = (props) => 
 });
 
 const facets: readonly FacetDefinition[] = [
-  { key: 'terrain', label: 'Terreno', selection: 'multi', options: terrainOptions.map(([value, label]) => ({ value, label })) },
-  { key: 'activity_period', label: 'Período', selection: 'multi', options: activityOptions.map(([value, label]) => ({ value, label })) },
+  { key: 'terrain', label: 'Terreno', selection: 'multi', options: terrainOptions.map(([value, label]) => ({ value, label })), valuesFromSummary: (summary) => Array.isArray((summary as { terrains?: unknown }).terrains) ? (summary as { terrains: string[] }).terrains : [] },
+  { key: 'activity_period', label: 'Período de atividade', selection: 'multi', options: activityOptions.map(([value, label]) => ({ value, label })), valuesFromSummary: (summary) => Array.isArray((summary as { activityPeriods?: unknown }).activityPeriods) ? (summary as { activityPeriods: string[] }).activityPeriods : [] },
 ];
 
 const portable: PortableCodec<ShadowlordsMonster> = {

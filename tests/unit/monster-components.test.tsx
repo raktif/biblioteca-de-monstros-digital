@@ -8,7 +8,10 @@ import shadowlordsFixture from '../../fixtures/shadowlords3e/valid-monster.json'
 import { MonsterBrowser } from '../../src/app/MonsterBrowser';
 import { MonsterSheet } from '../../src/app/MonsterSheet';
 import { ShadowlordsMonsterSheet } from '../../src/app/ShadowlordsMonsterSheet';
-import { readFavoriteMonsterIds, writeFavoriteMonsterIds } from '../../src/app/FavoriteStar';
+import { readFavoriteMonsterIds, writeFavoriteMonsterIds } from '../../src/core/preferences/favorites';
+import { FavoriteStar } from '../../src/core/components/FavoriteStar';
+import { systemModule as add2eModule } from '../../systems/add2e/web';
+import { systemModule as shadowlordsModule } from '../../systems/shadowlords3e/web';
 import type { Add2EMonster } from '../../src/generated/add2e-monster';
 import type { ShadowlordsMonster } from '../../src/generated/shadowlords3e-monster';
 import type { MonsterRecord, MonsterSummary } from '../../src/infrastructure/monsters';
@@ -45,7 +48,7 @@ describe('regressão de componentes do bestiário', () => {
     const row = summary('monster-1', 'Bugbear', ['underground'], ['night']);
     localStorage.setItem('bmd.library-view.library-1', JSON.stringify({ viewMode, sortDirection: 'asc' }));
     const { unmount } = render(<MonsterBrowser
-      libraryId="library-1" systemCode={systemCode} rows={[row]} status="active" favoriteIds={[]}
+      libraryId="library-1" facets={(systemCode === 'add2e' ? add2eModule : shadowlordsModule).facets} rows={[row]} status="active" favoriteIds={[]}
       onToggleFavorite={onToggleFavorite} onOpen={vi.fn()} onRestore={vi.fn()} onDelete={vi.fn()}
       onRemove={vi.fn()} onExport={vi.fn()}
     />);
@@ -56,7 +59,7 @@ describe('regressão de componentes do bestiário', () => {
 
     unmount();
     render(<MonsterBrowser
-      libraryId="library-1" systemCode={systemCode} rows={[row]} status="active" favoriteIds={['monster-1']}
+      libraryId="library-1" facets={(systemCode === 'add2e' ? add2eModule : shadowlordsModule).facets} rows={[row]} status="active" favoriteIds={['monster-1']}
       onToggleFavorite={onToggleFavorite} onOpen={vi.fn()} onRestore={vi.fn()} onDelete={vi.fn()}
       onRemove={vi.fn()} onExport={vi.fn()}
     />);
@@ -76,7 +79,7 @@ describe('regressão de componentes do bestiário', () => {
       summary('wrong-period', 'Dragão branco', ['deserts'], ['day']),
     ];
     render(<MonsterBrowser
-      libraryId="library-2" systemCode="shadowlords3e" rows={rows} status="active" favoriteIds={['fav-match']}
+      libraryId="library-2" facets={shadowlordsModule.facets} rows={rows} status="active" favoriteIds={['fav-match']}
       onToggleFavorite={vi.fn()} onOpen={vi.fn()} onRestore={vi.fn()} onDelete={vi.fn()}
       onRemove={vi.fn()} onExport={vi.fn()}
     />);
@@ -99,10 +102,13 @@ describe('regressão de componentes do bestiário', () => {
     const user = userEvent.setup();
     const onToggleFavorite = vi.fn();
     const record = { document, imageDataUrl: null } as MonsterRecord;
-    render(<Sheet record={record as never} favorite={false} onToggleFavorite={onToggleFavorite} {...viewerActions} />);
+    const { rerender } = render(<Sheet record={record as never} titleAccessory={<FavoriteStar favorite={false} onToggle={onToggleFavorite} label={document.name} />} {...viewerActions} />);
     const add = screen.getByRole('checkbox', { name: `Adicionar aos favoritos: ${document.name}` });
     await user.click(add);
     expect(onToggleFavorite).toHaveBeenCalledOnce();
+    rerender(<Sheet record={record as never} titleAccessory={<FavoriteStar favorite onToggle={onToggleFavorite} label={document.name} />} {...viewerActions} />);
+    await user.click(screen.getByRole('checkbox', { name: `Remover dos favoritos: ${document.name}` }));
+    expect(onToggleFavorite).toHaveBeenCalledTimes(2);
     expect(screen.getByRole('dialog')).toBeTruthy();
   });
 
@@ -119,7 +125,7 @@ describe('regressão de componentes do bestiário', () => {
     document.profiles.push(variant);
     const record = { document, imageDataUrl: null } as MonsterRecord;
 
-    render(<ShadowlordsMonsterSheet record={record as never} favorite={false} onToggleFavorite={vi.fn()} {...viewerActions} />);
+    render(<ShadowlordsMonsterSheet record={record as never} titleAccessory={<span />} {...viewerActions} />);
     await user.click(screen.getByRole('button', { name: /Variante das ruínas/ }));
     const dialog = screen.getByRole('dialog', { name: /Variante das ruínas/ });
     expect(dialog.textContent).toContain('Garra das ruínas');
@@ -132,7 +138,7 @@ describe('regressão de componentes do bestiário', () => {
     const user = userEvent.setup();
     const row = summary('monster-1', 'Bugbear', ['underground'], ['night']);
     render(<MonsterBrowser
-      libraryId="library-preference" systemCode="add2e" rows={[row]} status="active" favoriteIds={[]}
+      libraryId="library-preference" facets={add2eModule.facets} rows={[row]} status="active" favoriteIds={[]}
       onToggleFavorite={vi.fn()} onOpen={vi.fn()} onRestore={vi.fn()} onDelete={vi.fn()}
       onRemove={vi.fn()} onExport={vi.fn()}
     />);

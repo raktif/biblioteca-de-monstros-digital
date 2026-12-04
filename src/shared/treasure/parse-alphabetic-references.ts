@@ -1,4 +1,4 @@
-import type { TreasureCode } from './treasure-catalogs';
+import type { TreasureCode } from './types';
 
 export type TreasureReferenceSegment =
   | { kind: 'text'; value: string }
@@ -6,7 +6,7 @@ export type TreasureReferenceSegment =
 
 const referencePattern = /(?<![\p{L}\p{N}])([A-Z])(?:\s*(?:x|×)\s*(\d+))?(?![\p{L}\p{N}])/gu;
 
-export function parseTreasureReferences(value: string): TreasureReferenceSegment[] {
+export function parseAlphabeticTreasureReferences(value: string): TreasureReferenceSegment[] {
   const segments: TreasureReferenceSegment[] = [];
   let cursor = 0;
   for (const match of value.matchAll(new RegExp(referencePattern.source, 'gu'))) {

@@ -1,6 +1,8 @@
 import { invoke, isTauri } from '@tauri-apps/api/core';
+import { systemDescriptors } from '../generated/system-registry';
+import type { SystemCode } from '../core/systems/system-module';
 
-export type SystemCode = 'add2e' | 'shadowlords3e';
+export type { SystemCode } from '../core/systems/system-module';
 
 export interface Library {
   id: string;
@@ -49,7 +51,7 @@ function writeBrowserLibraries(libraries: Library[]): void {
 }
 
 function browserSystemName(code: SystemCode): string {
-  return code === 'add2e' ? 'AD&D 2ª Edição' : 'Shadowlords Mini System 3E';
+  return systemDescriptors.find((descriptor) => descriptor.code === code)?.displayName ?? code;
 }
 
 function browserSortName(name: string): string {
