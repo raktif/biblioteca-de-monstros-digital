@@ -12,6 +12,7 @@ pub struct SystemDescriptor {
     pub code: &'static str,
     pub display_name: &'static str,
     pub module_version: &'static str,
+    pub manifest_hash: &'static str,
     pub schema_key: &'static str,
     pub current_schema_version: u32,
     pub supported_schema_versions: &'static [u32],
@@ -98,9 +99,7 @@ impl SystemRegistry {
     }
 
     pub fn iter(&self) -> impl Iterator<Item = &'static dyn MonsterSystemModule> + '_ {
-        crate::system_registry::SYSTEM_DESCRIPTORS
-            .iter()
-            .filter_map(|descriptor| self.get(descriptor.code))
+        self.modules.values().copied()
     }
 
     pub fn validate_document(&self, document: &Value) -> AppResult<()> {

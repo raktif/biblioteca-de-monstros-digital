@@ -1,16 +1,20 @@
 use std::{
     collections::HashSet,
-    env, fs,
+    env,
+    fmt::Write as _,
+    fs,
     path::{Path, PathBuf},
 };
 
 use jsonschema::validator_for;
 use serde_json::Value;
+use sha2::{Digest, Sha256};
 
 struct System {
     code: String,
     display_name: String,
     module_version: String,
+    manifest_hash: String,
     schema_key: String,
     current_schema_version: u32,
     supported_schema_versions: Vec<u32>,
@@ -109,10 +113,15 @@ fn load_systems(project_root: &Path) -> Vec<System> {
             "system manifest may not escape the project root"
         );
         println!("cargo:rerun-if-changed={}", manifest_path.display());
+        let manifest_bytes = fs::read(&manifest_path).expect("system manifest must be readable");
         let manifest_text =
-            fs::read_to_string(&manifest_path).expect("system manifest must be readable");
+            std::str::from_utf8(&manifest_bytes).expect("system manifest must be UTF-8");
+        let mut manifest_hash = String::with_capacity(64);
+        for byte in Sha256::digest(&manifest_bytes) {
+            write!(&mut manifest_hash, "{byte:02x}").expect("write manifest hash");
+        }
         let manifest: Value =
-            serde_json::from_str(&manifest_text).expect("system manifest must be valid JSON");
+            serde_json::from_str(manifest_text).expect("system manifest must be valid JSON");
         assert_eq!(
             manifest.get("manifestVersion").and_then(Value::as_u64),
             Some(1),
@@ -257,6 +266,7 @@ fn load_systems(project_root: &Path) -> Vec<System> {
             code,
             display_name,
             module_version,
+            manifest_hash,
             schema_key,
             current_schema_version,
             supported_schema_versions,
@@ -305,8 +315,8 @@ use crate::systems::{MonsterSystemModule, SystemDescriptor, SystemRegistry};\n\
     }
     output.push_str("\npub static SYSTEM_DESCRIPTORS: &[SystemDescriptor] = &[\n");
     for system in systems {
-        output.push_str(&format!("    SystemDescriptor {{ manifest_version: 1, code: {}, display_name: {}, module_version: {}, schema_key: {}, current_schema_version: {}, supported_schema_versions: &{:?}, read_format_versions: &{:?}, write_format_version: {} }},\n",
-            rust_string(&system.code), rust_string(&system.display_name), rust_string(&system.module_version), rust_string(&system.schema_key), system.current_schema_version, system.supported_schema_versions, system.read_format_versions, system.write_format_version));
+        output.push_str(&format!("    SystemDescriptor {{ manifest_version: 1, code: {}, display_name: {}, module_version: {}, manifest_hash: {}, schema_key: {}, current_schema_version: {}, supported_schema_versions: &{:?}, read_format_versions: &{:?}, write_format_version: {} }},\n",
+            rust_string(&system.code), rust_string(&system.display_name), rust_string(&system.module_version), rust_string(&system.manifest_hash), rust_string(&system.schema_key), system.current_schema_version, system.supported_schema_versions, system.read_format_versions, system.write_format_version));
     }
     output.push_str("];\n\npub static SYSTEM_MODULES: &[&dyn MonsterSystemModule] = &[\n");
     for (index, _) in systems.iter().enumerate() {

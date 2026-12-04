@@ -10,7 +10,8 @@ use uuid::Uuid;
 
 use crate::{
     error::{AppError, AppResult},
-    libraries,
+    libraries, system_registry,
+    systems::SystemRegistry,
 };
 
 static MIGRATOR: sqlx::migrate::Migrator = sqlx::migrate!("./migrations");
@@ -90,6 +91,15 @@ impl AppState {
         }
 
         MIGRATOR.run(&pool).await?;
+        let foreign_key_violations = sqlx::query("PRAGMA foreign_key_check")
+            .fetch_all(&pool)
+            .await?;
+        if !foreign_key_violations.is_empty() {
+            return Err(AppError::internal(
+                "DB_FOREIGN_KEY_CHECK_FAILED",
+                "A migração encontrou referências inconsistentes no banco local.",
+            ));
+        }
         let installation_id = Uuid::new_v4().to_string();
         sqlx::query("INSERT OR IGNORE INTO app_meta (key, value) VALUES ('installation_id', ?)")
             .bind(installation_id)
@@ -99,6 +109,7 @@ impl AppState {
             .execute(&pool)
             .await?;
 
+        sync_system_catalog(&pool, system_registry::registry()).await?;
         libraries::run_startup_maintenance(&pool, &self.app_data_dir).await?;
         log::info!("Banco local inicializado e migrações aplicadas.");
         *guard = Some(pool.clone());
@@ -109,6 +120,55 @@ impl AppState {
         let pool = self.pool().await?;
         libraries::run_startup_maintenance(&pool, &self.app_data_dir).await
     }
+}
+
+pub async fn sync_system_catalog(pool: &SqlitePool, registry: &SystemRegistry) -> AppResult<()> {
+    let mut descriptors = registry
+        .iter()
+        .map(|module| *module.descriptor())
+        .collect::<Vec<_>>();
+    descriptors.sort_by(|left, right| left.code.cmp(right.code));
+    let last_seen_at = utc_now()?;
+    let mut transaction = pool.begin().await?;
+
+    sqlx::query("UPDATE systems SET enabled = 0")
+        .execute(&mut *transaction)
+        .await?;
+
+    for descriptor in descriptors {
+        sqlx::query(
+            "INSERT INTO systems (code, display_name, module_version, current_schema_key, current_schema_version, enabled, manifest_hash, last_seen_at) VALUES (?, ?, ?, ?, ?, 1, ?, ?) ON CONFLICT(code) DO UPDATE SET display_name = excluded.display_name, module_version = excluded.module_version, current_schema_key = excluded.current_schema_key, current_schema_version = excluded.current_schema_version, enabled = 1, manifest_hash = excluded.manifest_hash, last_seen_at = excluded.last_seen_at",
+        )
+        .bind(descriptor.code)
+        .bind(descriptor.display_name)
+        .bind(descriptor.module_version)
+        .bind(descriptor.schema_key)
+        .bind(i64::from(descriptor.current_schema_version))
+        .bind(descriptor.manifest_hash)
+        .bind(&last_seen_at)
+        .execute(&mut *transaction)
+        .await?;
+
+        sqlx::query("DELETE FROM system_schema_versions WHERE system_code = ?")
+            .bind(descriptor.code)
+            .execute(&mut *transaction)
+            .await?;
+
+        for version in descriptor.supported_schema_versions {
+            sqlx::query(
+                "INSERT INTO system_schema_versions (system_code, entity_kind, schema_key, schema_version, is_current) VALUES (?, 'monster', ?, ?, ?)",
+            )
+            .bind(descriptor.code)
+            .bind(descriptor.schema_key)
+            .bind(i64::from(*version))
+            .bind(i64::from(*version == descriptor.current_schema_version))
+            .execute(&mut *transaction)
+            .await?;
+        }
+    }
+
+    transaction.commit().await?;
+    Ok(())
 }
 
 pub fn utc_now() -> AppResult<String> {
@@ -122,7 +182,133 @@ pub fn utc_now() -> AppResult<String> {
 
 #[cfg(test)]
 mod tests {
-    use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};
+    use crate::{
+        error::AppResult,
+        systems::{
+            MonsterFacet, MonsterProjection, MonsterSystemModule, SystemDescriptor, SystemRegistry,
+        },
+    };
+    use serde_json::Value;
+    use sqlx::{
+        SqlitePool,
+        sqlite::{SqliteConnectOptions, SqlitePoolOptions},
+    };
+
+    struct FixtureSystem;
+
+    static FIXTURE_DESCRIPTOR: SystemDescriptor = SystemDescriptor {
+        manifest_version: 1,
+        code: "fixture_system",
+        display_name: "Fixture System",
+        module_version: "1.0.0",
+        manifest_hash: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        schema_key: "fixture_system.monster",
+        current_schema_version: 1,
+        supported_schema_versions: &[1],
+        read_format_versions: &[1],
+        write_format_version: 1,
+    };
+
+    impl MonsterSystemModule for FixtureSystem {
+        fn descriptor(&self) -> &'static SystemDescriptor {
+            &FIXTURE_DESCRIPTOR
+        }
+
+        fn schema_json(&self, version: u32) -> Option<&'static str> {
+            (version == 1).then_some(r#"{"type":"object"}"#)
+        }
+
+        fn validate_semantics(&self, _document: &Value) -> AppResult<()> {
+            Ok(())
+        }
+
+        fn migrate_document(&self, document: Value, from_version: u32) -> AppResult<Value> {
+            if from_version == 1 {
+                Ok(document)
+            } else {
+                Err(crate::error::AppError::new(
+                    "SYSTEM_SCHEMA_UNSUPPORTED",
+                    "unsupported fixture schema",
+                ))
+            }
+        }
+
+        fn project(&self, _document: &Value) -> AppResult<MonsterProjection> {
+            Ok(MonsterProjection {
+                secondary_label: None,
+                search_text: Vec::new(),
+                facets: vec![MonsterFacet {
+                    key: "tag".into(),
+                    value: "fixture".into(),
+                }],
+            })
+        }
+    }
+
+    static FIXTURE_MODULE: FixtureSystem = FixtureSystem;
+    static FIXTURE_MODULES: [&'static dyn MonsterSystemModule; 1] = [&FIXTURE_MODULE];
+
+    async fn test_pool() -> SqlitePool {
+        SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect_with(
+                SqliteConnectOptions::new()
+                    .filename(":memory:")
+                    .foreign_keys(true),
+            )
+            .await
+            .unwrap()
+    }
+
+    async fn insert_legacy_monster(pool: &SqlitePool, system_code: &str) {
+        let library_id = format!(
+            "40000000-0000-4000-8000-{:012}",
+            if system_code == "add2e" { 1 } else { 2 }
+        );
+        sqlx::query("INSERT INTO libraries (id, system_code, name, sort_name, created_at, updated_at) VALUES (?, ?, ?, ?, '2026-12-04T00:00:00Z', '2026-12-04T00:00:00Z')")
+            .bind(&library_id)
+            .bind(system_code)
+            .bind(format!("{system_code} library"))
+            .bind(format!("{system_code} library"))
+            .execute(pool)
+            .await
+            .unwrap();
+
+        let fixture_path = if system_code == "add2e" {
+            "../../fixtures/add2e/valid-monster.json"
+        } else {
+            "../../fixtures/shadowlords3e/valid-monster.json"
+        };
+        let mut document: Value =
+            serde_json::from_str(fixture_path_contents(fixture_path)).unwrap();
+        document["libraryId"] = serde_json::json!(library_id);
+        document["rowVersion"] = serde_json::json!(1);
+        sqlx::query("INSERT INTO monsters (id, library_id, name, sort_name, status, schema_key, schema_version, document_json, content_hash, created_at, updated_at, row_version) VALUES (?, ?, ?, ?, 'active', ?, 1, ?, ?, ?, ?, 1)")
+            .bind(document["id"].as_str().unwrap())
+            .bind(library_id)
+            .bind(document["name"].as_str().unwrap())
+            .bind(system_code)
+            .bind(format!("{system_code}.monster"))
+            .bind(serde_json::to_string(&document).unwrap())
+            .bind(document["contentHash"].as_str().unwrap())
+            .bind(document["createdAt"].as_str().unwrap())
+            .bind(document["updatedAt"].as_str().unwrap())
+            .execute(pool)
+            .await
+            .unwrap();
+    }
+
+    fn fixture_path_contents(path: &str) -> &'static str {
+        match path {
+            "../../fixtures/add2e/valid-monster.json" => {
+                include_str!("../../fixtures/add2e/valid-monster.json")
+            }
+            "../../fixtures/shadowlords3e/valid-monster.json" => {
+                include_str!("../../fixtures/shadowlords3e/valid-monster.json")
+            }
+            _ => unreachable!(),
+        }
+    }
 
     #[tokio::test]
     async fn initial_migration_seeds_supported_systems_and_constraints() {
@@ -192,10 +378,8 @@ mod tests {
             .execute(&pool)
             .await
             .unwrap();
-        let mut add2e: serde_json::Value = serde_json::from_str(include_str!(
-            "../../fixtures/add2e/valid-monster.json"
-        ))
-        .unwrap();
+        let mut add2e: serde_json::Value =
+            serde_json::from_str(include_str!("../../fixtures/add2e/valid-monster.json")).unwrap();
         add2e["libraryId"] = serde_json::json!(add2e_library);
         add2e["rowVersion"] = serde_json::json!(1);
         sqlx::query("INSERT INTO monsters (id, library_id, name, sort_name, status, schema_key, schema_version, document_json, content_hash, created_at, updated_at, row_version) VALUES (?, ?, ?, ?, 'active', 'add2e.monster', 1, ?, ?, ?, ?, 1)")
@@ -238,6 +422,7 @@ mod tests {
             .unwrap();
 
         super::MIGRATOR.run_to(3, &pool).await.unwrap();
+        super::MIGRATOR.run_to(4, &pool).await.unwrap();
         let rows: Vec<(String, String, String)> = sqlx::query_as(
             "SELECT l.system_code, m.name, m.document_json FROM monsters m JOIN libraries l ON l.id = m.library_id ORDER BY l.system_code",
         )
@@ -251,10 +436,160 @@ mod tests {
             serde_json::from_str::<serde_json::Value>(document)
                 .is_ok_and(|value| value["name"].as_str() == Some(name.as_str()))
         }));
-        let foreign_key_violations: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM pragma_foreign_key_check")
+        let foreign_key_violations: i64 =
+            sqlx::query_scalar("SELECT COUNT(*) FROM pragma_foreign_key_check")
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        assert_eq!(foreign_key_violations, 0);
+    }
+
+    #[tokio::test]
+    async fn sync_system_catalog_preserves_unavailable_systems_and_registers_third_code() {
+        let pool = test_pool().await;
+        super::MIGRATOR.run(&pool).await.unwrap();
+        let registry = SystemRegistry::new(&FIXTURE_MODULES);
+
+        super::sync_system_catalog(&pool, &registry).await.unwrap();
+
+        let rows: Vec<(String, i64, String)> =
+            sqlx::query_as("SELECT code, enabled, manifest_hash FROM systems ORDER BY code")
+                .fetch_all(&pool)
+                .await
+                .unwrap();
+        assert_eq!(
+            rows.len(),
+            3,
+            "catalog sync must not delete unavailable systems"
+        );
+        assert_eq!(rows[0].0, "add2e");
+        assert_eq!(rows[0].1, 0);
+        assert_eq!(rows[1].0, "fixture_system");
+        assert_eq!(rows[1].1, 1);
+        assert_eq!(rows[1].2, FIXTURE_DESCRIPTOR.manifest_hash);
+        assert_eq!(rows[2].0, "shadowlords3e");
+        assert_eq!(rows[2].1, 0);
+
+        let schema_row: (String, i64, i64) = sqlx::query_as(
+            "SELECT schema_key, schema_version, is_current FROM system_schema_versions WHERE system_code = 'fixture_system' AND entity_kind = 'monster'",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(schema_row, ("fixture_system.monster".into(), 1, 1));
+
+        let library_id = "30000000-0000-4000-8000-000000000001";
+        sqlx::query("INSERT INTO libraries (id, system_code, name, sort_name, created_at, updated_at) VALUES (?, 'fixture_system', 'Fixture Library', 'fixture library', '2026-12-04T00:00:00Z', '2026-12-04T00:00:00Z')")
+            .bind(library_id)
+            .execute(&pool)
+            .await
+            .unwrap();
+        let document = serde_json::json!({
+            "id": "30000000-0000-4000-8000-000000000002",
+            "libraryId": library_id,
+            "systemCode": "fixture_system",
+            "schemaKey": "fixture_system.monster",
+            "schemaVersion": 1,
+            "name": "Fixture Monster",
+            "status": "active",
+            "rowVersion": 1
+        });
+        let inserted = sqlx::query("INSERT INTO monsters (id, library_id, name, sort_name, status, schema_key, schema_version, document_json, content_hash, created_at, updated_at, row_version) VALUES (?, ?, ?, ?, 'active', 'fixture_system.monster', 1, ?, ?, ?, ?, 1)")
+            .bind(document["id"].as_str().unwrap())
+            .bind(library_id)
+            .bind("Fixture Monster")
+            .bind("fixture monster")
+            .bind(document.to_string())
+            .bind("a".repeat(64))
+            .bind("2026-12-04T00:00:00Z")
+            .bind("2026-12-04T00:00:00Z")
+            .execute(&pool)
+            .await;
+        assert!(inserted.is_ok(), "generic trigger must accept a third code");
+    }
+
+    #[tokio::test]
+    async fn migrations_0001_to_0004_preserve_each_single_system_database() {
+        for system_code in ["add2e", "shadowlords3e"] {
+            let pool = test_pool().await;
+            super::MIGRATOR.run_to(3, &pool).await.unwrap();
+            insert_legacy_monster(&pool, system_code).await;
+
+            super::MIGRATOR.run_to(4, &pool).await.unwrap();
+
+            let preserved: i64 = sqlx::query_scalar(
+                "SELECT COUNT(*) FROM monsters m JOIN libraries l ON l.id = m.library_id WHERE l.system_code = ?",
+            )
+            .bind(system_code)
             .fetch_one(&pool)
             .await
             .unwrap();
-        assert_eq!(foreign_key_violations, 0);
+            assert_eq!(preserved, 1, "{system_code} data must survive migration");
+            let violations = sqlx::query("PRAGMA foreign_key_check")
+                .fetch_all(&pool)
+                .await
+                .unwrap();
+            assert!(
+                violations.is_empty(),
+                "{system_code} migration must preserve foreign keys"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn generic_document_trigger_rejects_system_schema_and_common_field_mismatches() {
+        let pool = test_pool().await;
+        super::MIGRATOR.run(&pool).await.unwrap();
+        super::sync_system_catalog(&pool, &SystemRegistry::new(&FIXTURE_MODULES))
+            .await
+            .unwrap();
+        let library_id = "50000000-0000-4000-8000-000000000001";
+        sqlx::query("INSERT INTO libraries (id, system_code, name, sort_name, created_at, updated_at) VALUES (?, 'fixture_system', 'Fixture Library', 'fixture library', '2026-12-04T00:00:00Z', '2026-12-04T00:00:00Z')")
+            .bind(library_id)
+            .execute(&pool)
+            .await
+            .unwrap();
+
+        let mismatches = [
+            ("systemCode", serde_json::json!("add2e")),
+            ("schemaKey", serde_json::json!("fixture_system.unknown")),
+            ("schemaVersion", serde_json::json!(2)),
+            (
+                "libraryId",
+                serde_json::json!("50000000-0000-4000-8000-000000000099"),
+            ),
+            ("rowVersion", serde_json::json!(2)),
+            ("status", serde_json::json!("archived")),
+        ];
+
+        for (index, (field, value)) in mismatches.into_iter().enumerate() {
+            let mut document = serde_json::json!({
+                "id": format!("50000000-0000-4000-8000-{:012}", index + 2),
+                "libraryId": library_id,
+                "systemCode": "fixture_system",
+                "schemaKey": "fixture_system.monster",
+                "schemaVersion": 1,
+                "name": format!("Fixture Monster {index}"),
+                "status": "active",
+                "rowVersion": 1
+            });
+            document[field] = value;
+            let schema_key = document["schemaKey"].as_str().unwrap();
+            let schema_version = document["schemaVersion"].as_i64().unwrap();
+            let result = sqlx::query("INSERT INTO monsters (id, library_id, name, sort_name, status, schema_key, schema_version, document_json, content_hash, created_at, updated_at, row_version) VALUES (?, ?, ?, ?, 'active', ?, ?, ?, ?, ?, ?, 1)")
+                .bind(document["id"].as_str().unwrap())
+                .bind(library_id)
+                .bind(document["name"].as_str().unwrap())
+                .bind("fixture monster")
+                .bind(schema_key)
+                .bind(schema_version)
+                .bind(document.to_string())
+                .bind("b".repeat(64))
+                .bind("2026-12-04T00:00:00Z")
+                .bind("2026-12-04T00:00:00Z")
+                .execute(&pool)
+                .await;
+            assert!(result.is_err(), "trigger must reject {field} mismatch");
+        }
     }
 }
