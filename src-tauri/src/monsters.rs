@@ -1248,7 +1248,7 @@ fn nullable_string_at(value: &Value, key: &str) -> Option<String> {
 fn invalid_document() -> AppError {
     AppError::new(
         "MONSTER_DOCUMENT_INVALID",
-        "A ficha contém dados fora do contrato AD&D.",
+        "A ficha contém dados incompatíveis com o contrato do sistema selecionado.",
     )
 }
 fn validate_name(value: &str) -> AppResult<String> {
@@ -1410,7 +1410,7 @@ mod tests {
     #[test]
     fn complete_fixture_survives_json_round_trip() {
         let fixture: Value =
-            serde_json::from_str(include_str!("../../fixtures/add2e/valid-monster.json")).unwrap();
+            serde_json::from_str(include_str!("../../systems/add2e/fixtures/valid-monster.json")).unwrap();
         let serialized = serde_json::to_string(&fixture).unwrap();
         let loaded: Value = serde_json::from_str(&serialized).unwrap();
         assert_eq!(loaded, fixture);
@@ -1420,7 +1420,7 @@ mod tests {
     #[test]
     fn generated_timestamps_match_the_versioned_schema_precision() {
         let mut fixture: Value =
-            serde_json::from_str(include_str!("../../fixtures/add2e/valid-monster.json")).unwrap();
+            serde_json::from_str(include_str!("../../systems/add2e/fixtures/valid-monster.json")).unwrap();
         fixture["updatedAt"] = serde_json::json!(format_time(OffsetDateTime::now_utc()).unwrap());
         assert!(validate_monster(&fixture).is_ok());
     }
@@ -1467,7 +1467,7 @@ mod tests {
             ),
         ] {
             let mut document: Value =
-                serde_json::from_str(include_str!("../../fixtures/add2e/valid-monster.json"))
+                serde_json::from_str(include_str!("../../systems/add2e/fixtures/valid-monster.json"))
                     .unwrap();
             document["id"] = serde_json::json!(id);
             document["libraryId"] = serde_json::json!(library_id);

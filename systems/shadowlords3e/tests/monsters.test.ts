@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import fixture from '../../fixtures/shadowlords3e/valid-monster.json';
-import type { ShadowlordsMonster } from '../../systems/shadowlords3e/web/generated/monster-v1';
-import { createLibrary } from '../../src/infrastructure/libraries';
-import { createMonster, deleteMonsterPermanently, getMonster, listMonsters, moveMonsterToTrash, restoreMonster, updateMonster } from '../../src/infrastructure/monsters';
+import fixture from '../fixtures/valid-monster.json';
+import type { ShadowlordsMonster } from '../web/generated/monster-v1';
+import { createLibrary } from '../../../src/infrastructure/libraries';
+import { createMonster, deleteMonsterPermanently, getMonster, listMonsters, moveMonsterToTrash, restoreMonster, updateMonster } from '../../../src/infrastructure/monsters';
 
 describe('fichas Shadowlords no adaptador de navegador', () => {
   it('faz round-trip da ficha Bugbear e permite criar uma ficha de biblioteca Shadowlords', async () => {

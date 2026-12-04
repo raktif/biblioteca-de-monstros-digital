@@ -69,6 +69,8 @@ async function generateSystemValidators(system) {
   const ajv = createAjv();
   const commonMonsterSchema = JSON.parse(await readFile(commonMonsterSchemaPath, 'utf8'));
   ajv.addSchema(commonMonsterSchema);
+  ajv.addSchema(JSON.parse(await readFile(resolve(repositoryRoot, 'schemas/portable/v1/common.schema.json'), 'utf8')));
+  ajv.addSchema(JSON.parse(await readFile(resolve(repositoryRoot, 'schemas/portable/v2/common.schema.json'), 'utf8')));
   const schemaIds = {};
   const declarations = ["import type { ValidateFunction } from 'ajv';"];
   for (const { version, path: schemaRelativePath } of system.schemas) {
@@ -82,7 +84,7 @@ async function generateSystemValidators(system) {
   for (const { formatVersion, schemaVersion, path: schemaRelativePath } of system.portableSchemas ?? []) {
     const schemaPath = resolve(system.systemRoot, schemaRelativePath);
     const schema = JSON.parse(await readFile(schemaPath, 'utf8'));
-    const exportName = `validatePortableFormat${formatVersion}DataV${schemaVersion}`;
+    const exportName = formatVersion === 1 ? 'validatePortableMonsterV1' : `validatePortableFormat${formatVersion}DataV${schemaVersion}`;
     try { ajv.compile(schema); }
     catch (error) { throw new Error(`Schema portÃ¡til invÃ¡lido em ${schemaPath}: ${error.message}`); }
     schemaIds[exportName] = schema.$id;
@@ -103,8 +105,6 @@ async function generateLegacyPortableValidators() {
   const output = resolve(repositoryRoot, 'src/generated/ajv-portable-validators.js');
   const declaration = resolve(repositoryRoot, 'src/generated/ajv-portable-validators.d.ts');
   const schemas = [
-    ['validateAdd2ePortable', 'schemas/portable/v1/add2e-monster.schema.json'],
-    ['validateShadowlordsPortable', 'schemas/portable/v1/shadowlords3e-monster.schema.json'],
     ['validateLibraryPortable', 'schemas/portable/v1/library.schema.json'],
     ['validateManifestPortable', 'schemas/portable/v1/manifest.schema.json'],
   ];

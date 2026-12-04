@@ -1,12 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import add2eFixture from '../../fixtures/add2e/valid-monster.json';
-import shadowlordsFixture from '../../fixtures/shadowlords3e/valid-monster.json';
+import add2eFixture from '../../systems/add2e/fixtures/valid-monster.json';
+import shadowlordsFixture from '../../systems/shadowlords3e/fixtures/valid-monster.json';
 import type { ShadowlordsMonster } from '../../systems/shadowlords3e/web/generated/monster-v1';
-import {
-  validateAdd2eMonster,
-  validateMonster,
-  validateShadowlordsMonster,
-} from '../../src/domain/validation';
+import { validateAdd2eMonster } from '../../systems/add2e/web/validation';
+import { validateShadowlordsMonster } from '../../systems/shadowlords3e/web/validation';
 
 const clone = <T>(value: T): T => structuredClone(value);
 
@@ -195,14 +192,5 @@ describe('contrato de monstro Shadowlords', () => {
     expect(airborneIssues).toEqual(expect.arrayContaining([
       expect.stringContaining('airborne physical attack limit: o valor precisa ser menor ou igual a 1.'),
     ]));
-  });
-
-  it('valida pelo discriminador do sistema', () => {
-    expect(validateMonster(add2eFixture).valid).toBe(true);
-    expect(validateMonster(shadowlordsFixture).valid).toBe(true);
-    expect(validateMonster({ systemCode: 'unknown' })).toEqual({
-      valid: false,
-      issues: ['/systemCode: sistema não reconhecido.'],
-    });
   });
 });

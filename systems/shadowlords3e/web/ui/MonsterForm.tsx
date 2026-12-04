@@ -1,9 +1,9 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import type { Attack, DamageReduction, Dragon, Profile, ShadowlordsMonster, Skill, Spell, Trait } from '../../systems/shadowlords3e/web/generated/monster-v1';
-import fixture from '../../fixtures/shadowlords3e/valid-monster.json';
-import { validateShadowlordsMonster } from '../domain/validation';
-import { LimitedMarkdown } from './LimitedMarkdown';
-import { activityOptions, breathShapeOptions, climateOptions, damageTypeOptions, dietOptions, frequencyOptions, moraleOptions, organizationOptions, saveAttributeOptions, sizeOptions, spellModeOptions, terrainOptions, traitCategoryOptions } from '../domain/shadowlords-vocabularies';
+import type { Attack, DamageReduction, Dragon, Profile, ShadowlordsMonster, Skill, Spell, Trait } from '../generated/monster-v1';
+import fixture from '../../fixtures/valid-monster.json';
+import { validateShadowlordsMonster } from '../validation';
+import { LimitedMarkdown } from '../../../../src/shared/LimitedMarkdown';
+import { activityOptions, breathShapeOptions, climateOptions, damageTypeOptions, dietOptions, frequencyOptions, moraleOptions, organizationOptions, saveAttributeOptions, sizeOptions, spellModeOptions, terrainOptions, traitCategoryOptions } from '../vocabularies';
 
 type Props = {
   libraryId: string; initial?: ShadowlordsMonster; initialImage?: string | null;

@@ -167,7 +167,7 @@ mod tests {
     #[test]
     fn rejects_raw_html_in_psionic_markdown() {
         let mut fixture: Value =
-            serde_json::from_str(include_str!("../../../fixtures/add2e/valid-monster.json"))
+            serde_json::from_str(include_str!("../fixtures/valid-monster.json"))
                 .unwrap();
         fixture["profiles"][0]["statistics"]["psionics"]["powers"] =
             serde_json::json!("<script>alert(1)</script>");

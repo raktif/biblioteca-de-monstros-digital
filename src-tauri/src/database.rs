@@ -290,9 +290,9 @@ mod tests {
             .unwrap();
 
         let fixture_path = if system_code == "add2e" {
-            "../../fixtures/add2e/valid-monster.json"
+            "../../systems/add2e/fixtures/valid-monster.json"
         } else {
-            "../../fixtures/shadowlords3e/valid-monster.json"
+            "../../systems/shadowlords3e/fixtures/valid-monster.json"
         };
         let mut document: Value =
             serde_json::from_str(fixture_path_contents(fixture_path)).unwrap();
@@ -315,11 +315,11 @@ mod tests {
 
     fn fixture_path_contents(path: &str) -> &'static str {
         match path {
-            "../../fixtures/add2e/valid-monster.json" => {
-                include_str!("../../fixtures/add2e/valid-monster.json")
+            "../../systems/add2e/fixtures/valid-monster.json" => {
+                include_str!("../../systems/add2e/fixtures/valid-monster.json")
             }
-            "../../fixtures/shadowlords3e/valid-monster.json" => {
-                include_str!("../../fixtures/shadowlords3e/valid-monster.json")
+            "../../systems/shadowlords3e/fixtures/valid-monster.json" => {
+                include_str!("../../systems/shadowlords3e/fixtures/valid-monster.json")
             }
             _ => unreachable!(),
         }
@@ -355,7 +355,7 @@ mod tests {
             .await
             .unwrap();
         let mut document: serde_json::Value = serde_json::from_str(include_str!(
-            "../../fixtures/shadowlords3e/valid-monster.json"
+            "../../systems/shadowlords3e/fixtures/valid-monster.json"
         ))
         .unwrap();
         document["libraryId"] = serde_json::json!(library_id);
@@ -394,7 +394,7 @@ mod tests {
             .await
             .unwrap();
         let mut add2e: serde_json::Value =
-            serde_json::from_str(include_str!("../../fixtures/add2e/valid-monster.json")).unwrap();
+            serde_json::from_str(include_str!("../../systems/add2e/fixtures/valid-monster.json")).unwrap();
         add2e["libraryId"] = serde_json::json!(add2e_library);
         add2e["rowVersion"] = serde_json::json!(1);
         sqlx::query("INSERT INTO monsters (id, library_id, name, sort_name, status, schema_key, schema_version, document_json, content_hash, created_at, updated_at, row_version) VALUES (?, ?, ?, ?, 'active', 'add2e.monster', 1, ?, ?, ?, ?, 1)")
@@ -418,7 +418,7 @@ mod tests {
             .await
             .unwrap();
         let mut shadowlords: serde_json::Value = serde_json::from_str(include_str!(
-            "../../fixtures/shadowlords3e/valid-monster.json"
+            "../../systems/shadowlords3e/fixtures/valid-monster.json"
         ))
         .unwrap();
         shadowlords["libraryId"] = serde_json::json!(shadowlords_library);

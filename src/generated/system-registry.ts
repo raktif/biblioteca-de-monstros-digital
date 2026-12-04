@@ -20,6 +20,7 @@ const systemDescriptor0: SystemDescriptor = {
     ],
     writeFormatVersion: 2,
     contracts: {
+      "1": "../../schemas/portable/v1/add2e-monster.schema.json",
       "2": {
         "1": "contracts/portable/v2/monster-data-v1.schema.json"
       }
@@ -47,6 +48,7 @@ const systemDescriptor1: SystemDescriptor = {
     ],
     writeFormatVersion: 2,
     contracts: {
+      "1": "../../schemas/portable/v1/shadowlords3e-monster.schema.json",
       "2": {
         "1": "contracts/portable/v2/monster-data-v1.schema.json"
       }

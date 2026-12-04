@@ -1,18 +1,17 @@
 import { createElement, type ComponentType } from 'react';
 import './styles.css';
 import { systemDescriptors } from '../../../src/generated/system-registry';
-import { MonsterForm } from '../../../src/app/MonsterForm';
-import { MonsterSheet } from '../../../src/app/MonsterSheet';
-import { validateAdd2eMonster } from '../../../src/domain/validation';
-import { add2eActivityOptions, add2eTerrainOptions } from '../../../src/domain/add2e-vocabularies';
+import { MonsterForm } from './ui/MonsterForm';
+import { MonsterSheet } from './ui/MonsterSheet';
+import { validateAdd2eMonster } from './validation';
+import { add2eActivityOptions, add2eTerrainOptions } from './vocabularies';
 import { createDraftFromLegacyFixture, toContractValidation } from '../../../src/core/systems/legacy-adapter';
 import type { CreateDraftContext, FacetDefinition, PortableCodec, RpgSystemModule, SystemEditorProps, SystemViewerProps } from '../../../src/core/systems/system-module';
-import fixture from '../../../fixtures/add2e/valid-monster.json';
-import { mapAdd2eMonster } from '../../../src/portable/mappers';
-import { mapPortableAdd2e } from '../../../src/portable/import-mappers';
-import { validatePortableMonster } from '../../../src/portable/validation';
+import fixture from '../fixtures/valid-monster.json';
+import { mapAdd2eMonster } from './portable-v1/export-mapper';
+import { mapPortableAdd2e } from './portable-v1/import-mapper';
+import { validatePortableAdd2e } from './portable-v1/validation';
 import type { Add2EMonster } from './generated/monster-v1';
-import type { MonsterRecord } from '../../../src/infrastructure/monsters';
 import { validatePortableFormat2DataV1 } from './generated/validators';
 
 const descriptor = systemDescriptors.find((entry) => entry.code === 'add2e');
@@ -33,7 +32,7 @@ const Editor: ComponentType<SystemEditorProps<Add2EMonster>> = (props) => {
 };
 
 const Viewer: ComponentType<SystemViewerProps<Add2EMonster>> = (props) => createElement(MonsterSheet, {
-  record: props.record as unknown as Omit<MonsterRecord, 'document'> & { document: Add2EMonster },
+  record: props.record,
   titleAccessory: props.titleAccessory,
   onClose: props.onClose,
   onEdit: props.onEdit,
@@ -57,7 +56,7 @@ function validateV2(value: any) {
   const envelope = value?.monster;
   const validEnvelope = value?.format === 'biblioteca-de-monstros-digital.monster' && value?.formatVersion === 2 && value?.kind === 'monster' && value?.systemCode === descriptor!.code && value?.schemaKey === descriptor!.monster.schemaKey && Number.isInteger(value?.schemaVersion) && descriptor!.monster.supportedSchemaVersions.includes(value.schemaVersion) && descriptor!.portable.readFormatVersions.includes(2) && typeof envelope?.name === 'string' && ['active', 'archived'].includes(envelope?.status) && (envelope?.image === null || typeof envelope?.image === 'object');
   const validData = validatePortableFormat2DataV1(envelope?.data);
-  return { valid: validEnvelope && validData, issues: [...(validEnvelope ? [] : [{ code: 'PACKAGE_MONSTER_INVALID', path: '', message: 'Envelope de monstro v2 inv??lido.' }]), ...(!validData ? [{ code: 'PACKAGE_CODEC_VALIDATION_FAILED', path: '/monster/data', message: 'Dados AD&D v2 inv??lidos.' }] : [])] };
+  return { valid: validEnvelope && validData, issues: [...(validEnvelope ? [] : [{ code: 'PACKAGE_MONSTER_INVALID', path: '', message: 'Envelope de monstro v2 inválido.' }]), ...(!validData ? [{ code: 'PACKAGE_CODEC_VALIDATION_FAILED', path: '/monster/data', message: 'Dados AD&D v2 inválidos.' }] : [])] };
 }
 
 const portable: PortableCodec<Add2EMonster> = {
@@ -67,16 +66,16 @@ const portable: PortableCodec<Add2EMonster> = {
       const v2 = envelope as any;
       const monster = v2.monster;
       const legacy = { format: 'biblioteca-de-monstros-digital.add2e.monster', formatVersion: 1, kind: 'monster', systemCode: v2.systemCode, schemaKey: v2.schemaKey, schemaVersion: v2.schemaVersion, monster: { ...monster.data, name: monster.name, status: monster.status, image: monster.image } };
-      const imported = mapPortableAdd2e(legacy as Parameters<typeof mapPortableAdd2e>[0], { libraryId: context.libraryId, now: context.now, createId: context.nextId });
+      const imported = mapPortableAdd2e(legacy as Parameters<typeof mapPortableAdd2e>[0], { monsterId: context.monsterId, libraryId: context.libraryId, now: context.now, nextId: context.nextId });
       return { ...imported, id: context.monsterId };
     }
-    const imported = mapPortableAdd2e(envelope as Parameters<typeof mapPortableAdd2e>[0], { libraryId: context.libraryId, now: context.now, createId: context.nextId });
+    const imported = mapPortableAdd2e(envelope as Parameters<typeof mapPortableAdd2e>[0], { monsterId: context.monsterId, libraryId: context.libraryId, now: context.now, nextId: context.nextId });
     return { ...imported, id: context.monsterId };
   },
   validatePortable: (value, formatVersion) => formatVersion === 1
-    ? toContractValidation(validatePortableMonster(value))
+    ? toContractValidation(validatePortableAdd2e(value))
     : formatVersion === 2 ? validateV2(value)
-    : { valid: false, issues: [{ code: 'PORTABLE_FORMAT_UNSUPPORTED', path: '/formatVersion', message: 'Formato port??til n??o suportado.' }] },
+    : { valid: false, issues: [{ code: 'PORTABLE_FORMAT_UNSUPPORTED', path: '/formatVersion', message: 'Formato portátil não suportado.' }] },
 };
 
 function project(document: Add2EMonster) {

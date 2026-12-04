@@ -1,13 +1,11 @@
 import { invoke, isTauri } from '@tauri-apps/api/core';
-import type { Add2EMonster } from '../../systems/add2e/web/generated/monster-v1';
-import type { ShadowlordsMonster } from '../../systems/shadowlords3e/web/generated/monster-v1';
-import { validateMonster } from '../domain/validation';
 import { registeredSystems } from '../generated/system-registry';
 import { SystemRegistry } from '../core/systems/registry';
+import type { CoreMonsterDocument } from '../core/systems/system-module';
 import { readFavoriteMonsterIds } from '../core/preferences/favorites';
 import { updateBrowserLibraryMonsterCounts } from './libraries';
 
-export type MonsterDocument = Add2EMonster | ShadowlordsMonster;
+export type MonsterDocument = CoreMonsterDocument;
 
 export type MonsterStatus = 'active' | 'archived' | 'trashed';
 export interface MonsterSummary {
@@ -161,8 +159,9 @@ export async function getMonster(id: string): Promise<MonsterRecord> {
 }
 
 export async function createMonster(libraryId: string, document: MonsterInput, imageDataUrl: string | null): Promise<MonsterRecord> {
-  const validation = validateMonster(document);
-  if (!validation.valid) throw { code: 'MONSTER_SCHEMA_INVALID', message: validation.issues.join('\n') };
+  const module = await registry.load(document.systemCode);
+  const validation = module.validateDocument(document);
+  if (!validation.valid) throw { code: 'MONSTER_SCHEMA_INVALID', message: validation.issues.map((issue) => issue.message).join('\n') };
   if (isTauri()) return invoke<MonsterRecord>('monster_create', { libraryId, document, imageDataUrl });
   const library = getBrowserLibrary(libraryId, document.systemCode);
   if (library.deletedAt) throw { code: 'LIBRARY_NOT_FOUND', message: 'A biblioteca está na lixeira.' };
@@ -176,8 +175,9 @@ export async function createMonster(libraryId: string, document: MonsterInput, i
 }
 
 export async function updateMonster(id: string, document: MonsterInput, imageDataUrl: string | null, removeImage: boolean, expectedRowVersion: number): Promise<MonsterRecord> {
-  const validation = validateMonster(document);
-  if (!validation.valid) throw { code: 'MONSTER_SCHEMA_INVALID', message: validation.issues.join('\n') };
+  const module = await registry.load(document.systemCode);
+  const validation = module.validateDocument(document);
+  if (!validation.valid) throw { code: 'MONSTER_SCHEMA_INVALID', message: validation.issues.map((issue) => issue.message).join('\n') };
   if (isTauri()) return invoke<MonsterRecord>('monster_update', { id, document, imageDataUrl, removeImage, expectedRowVersion });
   const items = readBrowserMonsters();
   const current = items.find((item) => item.document.id === id && item.document.status !== 'trashed');

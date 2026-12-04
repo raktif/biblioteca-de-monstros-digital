@@ -40,8 +40,8 @@ mod tests {
     #[test]
     fn module_migrations_and_projections_are_deterministic_for_both_systems() {
         for fixture in [
-            include_str!("../../fixtures/add2e/valid-monster.json"),
-            include_str!("../../fixtures/shadowlords3e/valid-monster.json"),
+            include_str!("../../systems/add2e/fixtures/valid-monster.json"),
+            include_str!("../../systems/shadowlords3e/fixtures/valid-monster.json"),
         ] {
             let document: Value = serde_json::from_str(fixture).unwrap();
             let code = document["systemCode"].as_str().unwrap();

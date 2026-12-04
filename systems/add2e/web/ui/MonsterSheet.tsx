@@ -1,14 +1,14 @@
 import { useState } from 'react';
 import type { ReactNode } from 'react';
-import type { Add2EMonster, Profile } from '../../systems/add2e/web/generated/monster-v1';
-import type { MonsterRecord } from '../infrastructure/monsters';
-import { LimitedMarkdown } from './LimitedMarkdown';
-import { TreasureReferences } from '../shared/treasure/TreasureReferences';
-import { parseAlphabeticTreasureReferences } from '../shared/treasure/parse-alphabetic-references';
-import { add2eTreasureCatalog } from '../../systems/add2e/web/treasure/catalog';
+import type { Add2EMonster, Profile } from '../generated/monster-v1';
+import type { SystemViewerRecord } from '../../../../src/core/systems/system-module';
+import { LimitedMarkdown } from '../../../../src/shared/LimitedMarkdown';
+import { TreasureReferences } from '../../../../src/shared/treasure/TreasureReferences';
+import { parseAlphabeticTreasureReferences } from '../../../../src/shared/treasure/parse-alphabetic-references';
+import { add2eTreasureCatalog } from '../treasure/catalog';
 
 type Props = {
-  record: Omit<MonsterRecord, 'document'> & { document: Add2EMonster };
+  record: SystemViewerRecord<Add2EMonster>;
   onClose: () => void;
   onEdit: () => void;
   onArchive: (archived: boolean) => void;

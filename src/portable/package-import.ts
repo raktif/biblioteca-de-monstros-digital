@@ -4,7 +4,7 @@ import { createMonster, deleteMonsterPermanently, getMonster, listMonsters, move
 import type { ImportInspection, ImportProgress, ImportReport } from '../infrastructure/portable';
 import { validatePackageInventory, type PackageEntry } from './package-security';
 import { resolveImportedName } from './name-collision';
-import { assertPortableLibrary, assertPortableManifest, assertPortableMonster } from './validation';
+import { assertPortableLibrary, assertPortableManifest } from './validation';
 import type { PortableLibrary, PortableLibraryV2, PortableManifest, PortableMonsterEnvelope, PortableMonsterEnvelopeV2 } from './types';
 import { SystemRegistry } from '../core/systems/registry';
 import { registeredSystems } from '../generated/system-registry';
@@ -231,7 +231,6 @@ export async function inspectPortableFile(file: File, targetLibraryId?: string, 
   }
   for (const entry of monsterEntries) {
     const value = parseJson(files.get(entry.path), entry.path);
-    try { assertPortableMonster(value); } catch { throw new Error(`PACKAGE_MONSTER_INVALID: ${entry.path}`); }
     const contract = module.portable.validatePortable(value, typedManifest.formatVersion);
     if (!contract.valid) throw new Error(`PACKAGE_CODEC_VALIDATION_FAILED: ${contract.issues.map((issue) => issue.path).join(',')}`);
     const envelope = value as PortableMonsterEnvelope | PortableMonsterEnvelopeV2;

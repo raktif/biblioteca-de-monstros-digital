@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import fixture from '../../fixtures/add2e/valid-monster.json';
-import type { Add2EMonster } from '../../systems/add2e/web/generated/monster-v1';
-import { createLibrary } from '../../src/infrastructure/libraries';
+import fixture from '../fixtures/valid-monster.json';
+import type { Add2EMonster } from '../web/generated/monster-v1';
+import { createLibrary } from '../../../src/infrastructure/libraries';
 import {
   createMonster, deleteMonsterPermanently, getMonster, listMonsters, queryMonsters, updateMonster,
   moveMonsterToTrash, restoreMonster, setMonsterArchived,
-} from '../../src/infrastructure/monsters';
+} from '../../../src/infrastructure/monsters';
 
 describe('fichas AD&D no adaptador de navegador', () => {
   it('pesquisa searchText projetado não facetado e preserva secondaryLabel', async () => {

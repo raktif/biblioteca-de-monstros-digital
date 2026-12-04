@@ -1,5 +1,5 @@
 import type { ErrorObject } from 'ajv';
-import { activityOptions, climateOptions, dietOptions, frequencyOptions, organizationOptions, sizeOptions, terrainOptions, traitCategoryOptions } from './shadowlords-vocabularies';
+import { activityOptions, climateOptions, dietOptions, frequencyOptions, organizationOptions, sizeOptions, terrainOptions, traitCategoryOptions } from './vocabularies';
 
 const labels: Record<string, string> = {
   profiles: 'perfil', activityPeriods: 'período de atividade', other: 'detalhe', climates: 'clima', terrains: 'terreno',

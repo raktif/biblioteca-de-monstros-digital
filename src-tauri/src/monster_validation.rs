@@ -60,14 +60,14 @@ mod tests {
     #[test]
     fn validates_full_add2e_fixture_through_registry_pipeline() {
         let fixture: Value =
-            serde_json::from_str(include_str!("../../fixtures/add2e/valid-monster.json")).unwrap();
+            serde_json::from_str(include_str!("../../systems/add2e/fixtures/valid-monster.json")).unwrap();
         assert!(validate(&fixture).is_ok());
     }
 
     #[test]
     fn canonical_hash_ignores_local_path_row_version_and_update_time() {
         let mut first: Value =
-            serde_json::from_str(include_str!("../../fixtures/add2e/valid-monster.json")).unwrap();
+            serde_json::from_str(include_str!("../../systems/add2e/fixtures/valid-monster.json")).unwrap();
         let mut second = first.clone();
         first["rowVersion"] = serde_json::json!(1);
         second["rowVersion"] = serde_json::json!(8);
@@ -81,7 +81,7 @@ mod tests {
     #[test]
     fn rejects_raw_html_in_add2e_psionic_markdown() {
         let mut fixture: Value =
-            serde_json::from_str(include_str!("../../fixtures/add2e/valid-monster.json")).unwrap();
+            serde_json::from_str(include_str!("../../systems/add2e/fixtures/valid-monster.json")).unwrap();
         fixture["profiles"][0]["statistics"]["psionics"]["powers"] =
             serde_json::json!("<script>alert(1)</script>");
         assert!(
@@ -95,7 +95,7 @@ mod tests {
     #[test]
     fn validates_shadowlords_and_rejects_inconsistent_defense() {
         let mut fixture: Value = serde_json::from_str(include_str!(
-            "../../fixtures/shadowlords3e/valid-monster.json"
+            "../../systems/shadowlords3e/fixtures/valid-monster.json"
         ))
         .unwrap();
         assert!(validate(&fixture).is_ok());
@@ -111,7 +111,7 @@ mod tests {
     #[test]
     fn rejects_schema_version_not_registered_for_system() {
         let mut fixture: Value =
-            serde_json::from_str(include_str!("../../fixtures/add2e/valid-monster.json")).unwrap();
+            serde_json::from_str(include_str!("../../systems/add2e/fixtures/valid-monster.json")).unwrap();
         fixture["schemaVersion"] = serde_json::json!(2);
         assert_eq!(
             validate(&fixture).unwrap_err().code,

@@ -1,18 +1,17 @@
 import { createElement, type ComponentType } from 'react';
 import './styles.css';
 import { systemDescriptors } from '../../../src/generated/system-registry';
-import { ShadowlordsMonsterForm } from '../../../src/app/ShadowlordsMonsterForm';
-import { ShadowlordsMonsterSheet } from '../../../src/app/ShadowlordsMonsterSheet';
-import { validateShadowlordsMonster } from '../../../src/domain/validation';
-import { activityOptions, terrainOptions } from '../../../src/domain/shadowlords-vocabularies';
+import { ShadowlordsMonsterForm } from './ui/MonsterForm';
+import { ShadowlordsMonsterSheet } from './ui/MonsterSheet';
+import { validateShadowlordsMonster } from './validation';
+import { activityOptions, terrainOptions } from './vocabularies';
 import { createDraftFromLegacyFixture, toContractValidation } from '../../../src/core/systems/legacy-adapter';
 import type { CreateDraftContext, FacetDefinition, PortableCodec, RpgSystemModule, SystemEditorProps, SystemViewerProps } from '../../../src/core/systems/system-module';
-import fixture from '../../../fixtures/shadowlords3e/valid-monster.json';
-import { mapShadowlordsMonster } from '../../../src/portable/mappers';
-import { mapPortableShadowlords } from '../../../src/portable/import-mappers';
-import { validatePortableMonster } from '../../../src/portable/validation';
+import fixture from '../fixtures/valid-monster.json';
+import { mapShadowlordsMonster } from './portable-v1/export-mapper';
+import { mapPortableShadowlords } from './portable-v1/import-mapper';
+import { validatePortableShadowlords } from './portable-v1/validation';
 import type { ShadowlordsMonster } from './generated/monster-v1';
-import type { MonsterRecord } from '../../../src/infrastructure/monsters';
 import { validatePortableFormat2DataV1 } from './generated/validators';
 
 const descriptor = systemDescriptors.find((entry) => entry.code === 'shadowlords3e');
@@ -33,7 +32,7 @@ const Editor: ComponentType<SystemEditorProps<ShadowlordsMonster>> = (props) => 
 };
 
 const Viewer: ComponentType<SystemViewerProps<ShadowlordsMonster>> = (props) => createElement(ShadowlordsMonsterSheet, {
-  record: props.record as unknown as Omit<MonsterRecord, 'document'> & { document: ShadowlordsMonster },
+  record: props.record,
   titleAccessory: props.titleAccessory,
   onClose: props.onClose,
   onEdit: props.onEdit,
@@ -57,7 +56,7 @@ function validateV2(value: any) {
   const envelope = value?.monster;
   const validEnvelope = value?.format === 'biblioteca-de-monstros-digital.monster' && value?.formatVersion === 2 && value?.kind === 'monster' && value?.systemCode === descriptor!.code && value?.schemaKey === descriptor!.monster.schemaKey && Number.isInteger(value?.schemaVersion) && descriptor!.monster.supportedSchemaVersions.includes(value.schemaVersion) && descriptor!.portable.readFormatVersions.includes(2) && typeof envelope?.name === 'string' && ['active', 'archived'].includes(envelope?.status) && (envelope?.image === null || typeof envelope?.image === 'object');
   const validData = validatePortableFormat2DataV1(envelope?.data);
-  return { valid: validEnvelope && validData, issues: [...(validEnvelope ? [] : [{ code: 'PACKAGE_MONSTER_INVALID', path: '', message: 'Envelope de monstro v2 inv??lido.' }]), ...(!validData ? [{ code: 'PACKAGE_CODEC_VALIDATION_FAILED', path: '/monster/data', message: 'Dados Shadowlords v2 inv??lidos.' }] : [])] };
+  return { valid: validEnvelope && validData, issues: [...(validEnvelope ? [] : [{ code: 'PACKAGE_MONSTER_INVALID', path: '', message: 'Envelope de monstro v2 inválido.' }]), ...(!validData ? [{ code: 'PACKAGE_CODEC_VALIDATION_FAILED', path: '/monster/data', message: 'Dados Shadowlords v2 inválidos.' }] : [])] };
 }
 
 function normalizeImported(value: ShadowlordsMonster): ShadowlordsMonster {
@@ -76,16 +75,16 @@ const portable: PortableCodec<ShadowlordsMonster> = {
       const v2 = envelope as any;
       const monster = v2.monster;
       const legacy = { format: 'biblioteca-de-monstros-digital.shadowlords3e.monster', formatVersion: 1, kind: 'monster', systemCode: v2.systemCode, schemaKey: v2.schemaKey, schemaVersion: v2.schemaVersion, monster: { ...monster.data, name: monster.name, status: monster.status, image: monster.image } };
-      const imported = mapPortableShadowlords(legacy as Parameters<typeof mapPortableShadowlords>[0], { libraryId: context.libraryId, now: context.now, createId: context.nextId });
+      const imported = mapPortableShadowlords(legacy as Parameters<typeof mapPortableShadowlords>[0], { monsterId: context.monsterId, libraryId: context.libraryId, now: context.now, nextId: context.nextId });
       return { ...normalizeImported(imported), id: context.monsterId };
     }
-    const imported = mapPortableShadowlords(envelope as Parameters<typeof mapPortableShadowlords>[0], { libraryId: context.libraryId, now: context.now, createId: context.nextId });
+    const imported = mapPortableShadowlords(envelope as Parameters<typeof mapPortableShadowlords>[0], { monsterId: context.monsterId, libraryId: context.libraryId, now: context.now, nextId: context.nextId });
     return { ...normalizeImported(imported), id: context.monsterId };
   },
   validatePortable: (value, formatVersion) => formatVersion === 1
-    ? toContractValidation(validatePortableMonster(value))
+    ? toContractValidation(validatePortableShadowlords(value))
     : formatVersion === 2 ? validateV2(value)
-    : { valid: false, issues: [{ code: 'PORTABLE_FORMAT_UNSUPPORTED', path: '/formatVersion', message: 'Formato port??til n??o suportado.' }] },
+    : { valid: false, issues: [{ code: 'PORTABLE_FORMAT_UNSUPPORTED', path: '/formatVersion', message: 'Formato portátil não suportado.' }] },
 };
 
 function project(document: ShadowlordsMonster) {

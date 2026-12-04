@@ -241,7 +241,7 @@ mod tests {
     #[test]
     fn validates_shadowlords_fixture_and_cross_field_defense_rule() {
         let mut fixture: Value = serde_json::from_str(include_str!(
-            "../../../fixtures/shadowlords3e/valid-monster.json"
+            "../fixtures/valid-monster.json"
         ))
         .unwrap();
         assert!(validate_semantics(&fixture).is_ok());
@@ -257,7 +257,7 @@ mod tests {
     #[test]
     fn semantic_error_keeps_utf8_accents() {
         let mut fixture: Value = serde_json::from_str(include_str!(
-            "../../../fixtures/shadowlords3e/valid-monster.json"
+            "../fixtures/valid-monster.json"
         ))
         .unwrap();
         fixture["narratives"]["description"] = serde_json::json!("<script>unsafe</script>");

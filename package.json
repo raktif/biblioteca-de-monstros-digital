@@ -19,6 +19,7 @@
     "systems:generate": "node scripts/generate-system-registry.mjs",
     "systems:check": "node scripts/generate-system-registry.mjs --check",
     "portable:check": "node scripts/check-portable-schemas.mjs",
+    "architecture:check": "node scripts/check-architecture.mjs",
     "tauri": "tauri",
     "tauri:dev": "tauri dev",
     "tauri:build": "tauri build"

@@ -1,15 +1,15 @@
 import { useState } from 'react';
 import type { ReactNode } from 'react';
-import type { Profile, ShadowlordsMonster } from '../../systems/shadowlords3e/web/generated/monster-v1';
-import type { MonsterRecord } from '../infrastructure/monsters';
-import { LimitedMarkdown } from './LimitedMarkdown';
-import { TreasureReferences } from '../shared/treasure/TreasureReferences';
-import { parseAlphabeticTreasureReferences } from '../shared/treasure/parse-alphabetic-references';
-import { shadowlordsTreasureCatalog } from '../../systems/shadowlords3e/web/treasure/catalog';
-import { activityOptions, climateOptions, damageTypeOptions, dietOptions, frequencyOptions, organizationOptions, sizeOptions, terrainOptions, traitCategoryOptions, spellModeOptions, breathShapeOptions, saveAttributeOptions } from '../domain/shadowlords-vocabularies';
+import type { Profile, ShadowlordsMonster } from '../generated/monster-v1';
+import type { SystemViewerRecord } from '../../../../src/core/systems/system-module';
+import { LimitedMarkdown } from '../../../../src/shared/LimitedMarkdown';
+import { TreasureReferences } from '../../../../src/shared/treasure/TreasureReferences';
+import { parseAlphabeticTreasureReferences } from '../../../../src/shared/treasure/parse-alphabetic-references';
+import { shadowlordsTreasureCatalog } from '../treasure/catalog';
+import { activityOptions, climateOptions, damageTypeOptions, dietOptions, frequencyOptions, organizationOptions, sizeOptions, terrainOptions, traitCategoryOptions, spellModeOptions, breathShapeOptions, saveAttributeOptions } from '../vocabularies';
 
 type Props = {
-  record: Omit<MonsterRecord, 'document'> & { document: ShadowlordsMonster };
+  record: SystemViewerRecord<ShadowlordsMonster>;
   onClose: () => void; onEdit: () => void; onArchive: (archived: boolean) => void; onTrash: () => void; onExport: () => void; titleAccessory: ReactNode;
 };
 

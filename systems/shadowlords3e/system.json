@@ -15,12 +15,13 @@
     "readFormatVersions": [1, 2],
     "writeFormatVersion": 2,
     "contracts": {
+      "1": "../../schemas/portable/v1/shadowlords3e-monster.schema.json",
       "2": {
         "1": "contracts/portable/v2/monster-data-v1.schema.json"
       }
     }
   },
   "fixtures": {
-    "validMonster": "../../fixtures/shadowlords3e/valid-monster.json"
+    "validMonster": "fixtures/valid-monster.json"
   }
 }

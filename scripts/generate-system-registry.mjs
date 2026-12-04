@@ -127,9 +127,17 @@ export async function discoverSystems(systemsRoot = defaultSystemsRoot) {
       if (error.code !== 'ENOENT') fail(`${code}: schema comum inválido (${error.message}).`);
     }
     const portableSchemas = [];
-    for (const formatVersion of manifest.portable.readFormatVersions.filter((version) => version >= 2)) {
+    const portableV1CommonPath = resolve(allowedRoot, 'schemas/portable/v1/common.schema.json');
+    const portableV2CommonPath = resolve(allowedRoot, 'schemas/portable/v2/common.schema.json');
+    for (const [formatVersion, commonPath] of [[1, portableV1CommonPath], [2, portableV2CommonPath]]) {
+      if (!manifest.portable.readFormatVersions.includes(formatVersion)) continue;
+      try { ajv.addSchema(JSON.parse(await readFile(commonPath, 'utf8'))); }
+      catch (error) { if (error.code !== 'ENOENT') fail(`${code}: common portable ${formatVersion} invÃ¡lido (${error.message}).`); }
+    }
+    for (const formatVersion of manifest.portable.readFormatVersions) {
+      if (formatVersion === 1 && typeof manifest.portable.contracts['1'] !== 'string') continue;
       for (const schemaVersion of manifest.monster.supportedSchemaVersions) {
-        const portablePath = manifest.portable.contracts[String(formatVersion)][String(schemaVersion)];
+        const portablePath = formatVersion === 1 ? manifest.portable.contracts['1'] : manifest.portable.contracts[String(formatVersion)][String(schemaVersion)];
         const resolved = await requireFile(allowedRoot, systemRoot, portablePath, `portable.contracts.${formatVersion}.${schemaVersion}`, code);
         let schema;
         try { schema = JSON.parse(await readFile(resolved, 'utf8')); } catch { fail(`${code}: portable schema ${formatVersion}/${schemaVersion} invÃ¡lido.`); }
@@ -180,7 +188,7 @@ export function renderRegistry(entries, outputPath = defaultOutput) {
     "import type { SystemDescriptor } from '../core/systems/system-module';",
     '',
   ];
-  for (const [index, { code, manifest, systemRoot }] of entries.entries()) {
+  for (const [index, { manifest, systemRoot }] of entries.entries()) {
     const symbol = `systemDescriptor${index}`;
     lines.push(`const ${symbol}: SystemDescriptor = ${JSON.stringify({
       manifestVersion: manifest.manifestVersion,
