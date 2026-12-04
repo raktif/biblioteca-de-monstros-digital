@@ -26,6 +26,20 @@ export function importPortableMonster(envelope: PortableMonsterEnvelope | Portab
   return module.portable.importMonster(envelope, context);
 }
 
+export function preparePortableMonsterRecord(
+  envelope: PortableMonsterEnvelope | PortableMonsterEnvelopeV2,
+  module: RpgSystemModule,
+  context: Parameters<RpgSystemModule['portable']['importMonster']>[1],
+  imageDataUrl: string | null,
+): { document: MonsterDocument; imageDataUrl: string | null } {
+  const document = importPortableMonster(envelope, module, context) as MonsterDocument;
+  document.status = envelope.monster.status;
+  document.image = null;
+  document.contentHash = '0'.repeat(64);
+  document.rowVersion = 1;
+  return { document, imageDataUrl };
+}
+
 function mediaTypeFor(path: string): string {
   if (path.toLowerCase().endsWith('.json')) return 'application/json';
   if (path.toLowerCase().endsWith('.jpg') || path.toLowerCase().endsWith('.jpeg')) return 'image/jpeg';
@@ -318,12 +332,12 @@ export async function executePortableImport(options: { planId: string; targetLib
       const records = plan.monsters.map((item) => {
         const envelope = structuredClone(item.envelope);
         envelope.monster.name = item.finalName;
-        const document = importPortableMonster(envelope, plan.module, { monsterId: crypto.randomUUID(), libraryId: libraryId ?? '', now: new Date().toISOString(), nextId: () => crypto.randomUUID() });
-        document.status = item.status;
-        document.image = null;
-        document.contentHash = '0'.repeat(64);
-        document.rowVersion = 1;
-        return { document, imageDataUrl: imageDataUrl(item.envelope.monster.image, plan.files) };
+        return preparePortableMonsterRecord(
+          envelope,
+          plan.module,
+          { monsterId: crypto.randomUUID(), libraryId: libraryId ?? '', now: new Date().toISOString(), nextId: () => crypto.randomUUID() },
+          imageDataUrl(item.envelope.monster.image, plan.files),
+        );
       });
       const batch = await invoke<{ libraryId: string; monsters: MonsterRecord[] }>('portable_import_batch', {
         libraryId: createsLibrary ? null : libraryId,
@@ -349,12 +363,14 @@ export async function executePortableImport(options: { planId: string; targetLib
       const envelope = structuredClone(item.envelope);
       envelope.monster.name = item.finalName;
       const now = new Date().toISOString();
-      const document = importPortableMonster(envelope, plan.module, { monsterId: crypto.randomUUID(), libraryId, now, nextId: () => crypto.randomUUID() });
-      document.image = null;
-      document.contentHash = '0'.repeat(64);
-      document.rowVersion = 1;
       const importedImage = imageDataUrl(item.envelope.monster.image, plan.files);
-      let record = await createMonster(libraryId, document as MonsterDocument, importedImage);
+      const imported = preparePortableMonsterRecord(
+        envelope,
+        plan.module,
+        { monsterId: crypto.randomUUID(), libraryId, now, nextId: () => crypto.randomUUID() },
+        importedImage,
+      );
+      let record = await createMonster(libraryId, imported.document, imported.imageDataUrl);
       if (item.status === 'archived') record = await setMonsterArchived(record.document.id, true, record.document.rowVersion ?? 1);
       createdMonsters.push(record);
       onMonster?.(item.finalName, progressOffset + index + 1, progressTotal);

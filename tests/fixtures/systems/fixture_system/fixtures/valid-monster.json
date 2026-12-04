@@ -1,0 +1,17 @@
+{
+  "id": "80000000-0000-4000-8000-000000000001",
+  "libraryId": "80000000-0000-4000-8000-000000000002",
+  "systemCode": "fixture_system",
+  "schemaKey": "fixture_system.monster",
+  "schemaVersion": 1,
+  "name": "Criatura de Teste",
+  "status": "active",
+  "image": null,
+  "contentHash": "0000000000000000000000000000000000000000000000000000000000000000",
+  "createdAt": "2026-12-04T00:00:00.000Z",
+  "updatedAt": "2026-12-04T00:00:00.000Z",
+  "rowVersion": 1,
+  "rating": 7,
+  "notes": "texto",
+  "tags": ["alpha"]
+}

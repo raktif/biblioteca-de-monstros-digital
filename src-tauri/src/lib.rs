@@ -61,7 +61,7 @@ async fn projection_backfill_retry(
     state: tauri::State<'_, AppState>,
 ) -> Result<monster_projection::ProjectionBackfillStatus, error::AppError> {
     let pool = state.pool().await?;
-    let complete = monster_projection::retry(&pool, system_registry::registry()).await?;
+    let complete = monster_projection::retry(&pool, state.registry()).await?;
     if !complete {
         return monster_projection::status(&pool).await;
     }

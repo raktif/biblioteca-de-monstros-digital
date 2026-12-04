@@ -19,14 +19,24 @@ static MIGRATOR: sqlx::migrate::Migrator = sqlx::migrate!("./migrations");
 pub struct AppState {
     app_data_dir: PathBuf,
     pool: Mutex<Option<SqlitePool>>,
+    registry: &'static SystemRegistry,
 }
 
 impl AppState {
     pub fn new(app_data_dir: PathBuf) -> Self {
+        Self::with_registry(app_data_dir, system_registry::registry())
+    }
+
+    pub fn with_registry(app_data_dir: PathBuf, registry: &'static SystemRegistry) -> Self {
         Self {
             app_data_dir,
             pool: Mutex::new(None),
+            registry,
         }
+    }
+
+    pub fn registry(&self) -> &'static SystemRegistry {
+        self.registry
     }
 
     pub fn app_data_dir(&self) -> &PathBuf {
@@ -109,10 +119,10 @@ impl AppState {
             .execute(&pool)
             .await?;
 
-        sync_system_catalog(&pool, system_registry::registry()).await?;
+        sync_system_catalog(&pool, self.registry).await?;
         crate::images::recover_crash_orphans(&pool, &self.app_data_dir).await?;
         let projection_ready =
-            crate::monster_projection::run_backfill(&pool, system_registry::registry()).await?;
+            crate::monster_projection::run_backfill(&pool, self.registry).await?;
         if projection_ready {
             libraries::run_startup_maintenance(&pool, &self.app_data_dir).await?;
         } else {

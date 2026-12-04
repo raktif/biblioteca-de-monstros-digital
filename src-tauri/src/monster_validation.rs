@@ -2,10 +2,10 @@ use serde_json::Value;
 use sha2::Digest;
 use unicode_normalization::UnicodeNormalization;
 
-use crate::error::AppResult;
+use crate::{error::AppResult, systems::SystemRegistry};
 
-pub fn validate_monster(document: &Value) -> AppResult<()> {
-    crate::system_registry::registry().validate_document(document)
+pub fn validate_monster(registry: &SystemRegistry, document: &Value) -> AppResult<()> {
+    registry.validate_document(document)
 }
 
 pub fn canonical_hash(document: &Value) -> AppResult<String> {

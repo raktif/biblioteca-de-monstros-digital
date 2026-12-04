@@ -18,6 +18,18 @@ async function filesUnder(directory) {
   return files;
 }
 
+async function rustFilesUnder(directory) {
+  let entries;
+  try { entries = await readdir(directory, { withFileTypes: true }); } catch { return []; }
+  const files = [];
+  for (const entry of entries) {
+    const path = resolve(directory, entry.name);
+    if (entry.isDirectory()) files.push(...await rustFilesUnder(path));
+    else if (entry.name.endsWith('.rs')) files.push(path);
+  }
+  return files;
+}
+
 function display(path) { return relative(root, path).split(sep).join('/'); }
 
 for (const path of [...await filesUnder(resolve(root, 'src')), ...await filesUnder(resolve(root, 'systems'))]) {
@@ -40,6 +52,42 @@ for (const path of [...await filesUnder(resolve(root, 'src')), ...await filesUnd
   if (/^src\/(?:core|app|infrastructure|domain|portable)\//.test(relativePath)
       && /systemCode\s*===\s*['"](?:add2e|shadowlords3e)['"]/.test(source)) {
     violations.push(`${relativePath}: host contains a system-code branch.`);
+  }
+}
+
+for (const path of await filesUnder(resolve(root, 'src'))) {
+  const relativePath = display(path);
+  if ((await readFile(path, 'utf8')).includes('fixture_system')) {
+    violations.push(relativePath + ': production host contains the test fixture system.');
+  }
+}
+
+for (const path of await rustFilesUnder(resolve(root, 'src-tauri/src'))) {
+  const relativePath = display(path);
+  const fullSource = await readFile(path, 'utf8');
+  const testBlock = fullSource.indexOf('\n#[cfg(test)]');
+  const source = testBlock < 0 ? fullSource : fullSource.slice(0, testBlock);
+
+  if (/\.get(?:_mut)?\(\s*["']profiles["']\s*\)|\[\s*["']profiles["']\s*\]|\.profiles\b|\b(?:monster_profiles|profile_climates|profile_terrains|profile_activity_periods)\b/.test(source)) {
+    violations.push(relativePath + ': production Rust code depends on frozen legacy profile storage.');
+  }
+  if (source.includes('fixture_system')) {
+    violations.push(relativePath + ': production Rust code contains the test fixture system.');
+  }
+  if (/\.get(?:_mut)?\(\s*["'](?:rating|notes|tags)["']\s*\)|\[\s*["'](?:rating|notes|tags)["']\s*\]|\.(?:rating|notes|tags)\b/.test(source)) {
+    violations.push(relativePath + ': production Rust code contains fixture-specific fields.');
+  }
+
+  const globalRegistryCalls = [...source.matchAll(/(?:crate::)?system_registry::registry\s*\(/g)];
+  if (relativePath === 'src-tauri/src/system_registry.rs') continue;
+  if (relativePath === 'src-tauri/src/database.rs') {
+    const allowedCompositionRoot = 'Self::with_registry(app_data_dir, system_registry::registry())';
+    const remaining = source.split(allowedCompositionRoot).join('');
+    if (remaining.match(/(?:crate::)?system_registry::registry\s*\(/g)?.length) {
+      violations.push(relativePath + ': registry global may only be resolved by AppState::new.');
+    }
+  } else if (globalRegistryCalls.length) {
+    violations.push(relativePath + ': domain or persistence code resolves the production registry globally.');
   }
 }
 

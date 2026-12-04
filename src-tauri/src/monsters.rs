@@ -7,7 +7,7 @@ use std::{
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use sqlx::{AssertSqlSafe, FromRow, QueryBuilder, Sqlite, SqlitePool, Transaction};
+use sqlx::{AssertSqlSafe, FromRow, QueryBuilder, Sqlite, SqlitePool};
 use time::{Duration, OffsetDateTime, format_description::well_known::Rfc3339};
 use unicode_normalization::{UnicodeNormalization, char::is_combining_mark};
 use uuid::Uuid;
@@ -294,6 +294,15 @@ pub async fn monster_get(state: tauri::State<'_, AppState>, id: String) -> AppRe
 pub async fn monster_create(
     state: tauri::State<'_, AppState>,
     library_id: String,
+    document: Value,
+    image_data_url: Option<String>,
+) -> AppResult<MonsterDto> {
+    create_monster(&state, library_id, document, image_data_url).await
+}
+
+async fn create_monster(
+    state: &AppState,
+    library_id: String,
     mut document: Value,
     image_data_url: Option<String>,
 ) -> AppResult<MonsterDto> {
@@ -303,7 +312,7 @@ pub async fn monster_create(
         .and_then(Value::as_str)
         .ok_or_else(invalid_document)?
         .to_owned();
-    let system_module = ensure_library_system(&pool, &library_id, &system_code).await?;
+    let system_module = ensure_library_system(state.registry(), &pool, &library_id, &system_code).await?;
     let id = Uuid::new_v4().to_string();
     let now = format_time(OffsetDateTime::now_utc())?;
     let name = validate_name(
@@ -330,7 +339,7 @@ pub async fn monster_create(
     )?;
     set_image_metadata(&mut document, &id, image.as_ref());
     document["contentHash"] = Value::String(canonical_hash(&document)?);
-    validate_monster(&document)?;
+    validate_monster(state.registry(), &document)?;
     let projection = monster_projection::normalize_projection(system_module.project(&document)?);
     let document_json = serde_json::to_string(&document).map_err(|_| {
         AppError::internal(
@@ -368,7 +377,6 @@ pub async fn monster_create(
         .bind(&now)
         .execute(&mut *transaction)
         .await?;
-    sync_profiles(&mut transaction, &id, &document).await?;
     write_projection(&mut transaction, &id, &projection).await?;
     if let Some(change) = staged.as_mut() {
         if let Err(error) = change.apply() {
@@ -398,6 +406,25 @@ pub async fn portable_import_batch(
     library_image_data_url: Option<String>,
     records: Vec<PortableImportRecord>,
 ) -> AppResult<PortableImportBatchResult> {
+    portable_import_batch_service(
+        &state,
+        library_id,
+        library_name,
+        system_code,
+        library_image_data_url,
+        records,
+    )
+    .await
+}
+
+async fn portable_import_batch_service(
+    state: &AppState,
+    library_id: Option<String>,
+    library_name: Option<String>,
+    system_code: String,
+    library_image_data_url: Option<String>,
+    records: Vec<PortableImportRecord>,
+) -> AppResult<PortableImportBatchResult> {
     if records.len() > 10_000 {
         return Err(AppError::new(
             "PACKAGE_IMPORT_FAILED",
@@ -411,7 +438,7 @@ pub async fn portable_import_batch(
         ));
     }
     let pool = state.writable_pool().await?;
-    let module = crate::system_registry::registry()
+    let module = state.registry()
         .require(&system_code)
         .map_err(|_| {
             AppError::new(
@@ -543,7 +570,7 @@ pub async fn portable_import_batch(
             }
         };
         document["contentHash"] = Value::String(content_hash);
-        if let Err(error) = validate_monster(&document) {
+        if let Err(error) = validate_monster(state.registry(), &document) {
             for change in &mut staged {
                 change.rollback();
             }
@@ -640,13 +667,6 @@ pub async fn portable_import_batch(
             }
             return Err(error.into());
         }
-        if let Err(error) = sync_profiles(&mut transaction, &item.id, &item.document).await {
-            let _ = transaction.rollback().await;
-            for change in &mut staged {
-                change.rollback();
-            }
-            return Err(error);
-        }
         if let Err(error) = write_projection(&mut transaction, &item.id, &item.projection).await {
             let _ = transaction.rollback().await;
             for change in &mut staged {
@@ -687,6 +707,25 @@ pub async fn portable_import_batch(
 pub async fn monster_update(
     state: tauri::State<'_, AppState>,
     id: String,
+    document: Value,
+    image_data_url: Option<String>,
+    remove_image: bool,
+    expected_row_version: i64,
+) -> AppResult<MonsterDto> {
+    update_monster(
+        &state,
+        id,
+        document,
+        image_data_url,
+        remove_image,
+        expected_row_version,
+    )
+    .await
+}
+
+async fn update_monster(
+    state: &AppState,
+    id: String,
     mut document: Value,
     image_data_url: Option<String>,
     remove_image: bool,
@@ -716,7 +755,7 @@ pub async fn monster_update(
             "O sistema da ficha nÃ£o pode ser alterado.",
         ));
     }
-    let system_module = ensure_library_system(&pool, &library_id, &system_code).await?;
+    let system_module = ensure_library_system(state.registry(), &pool, &library_id, &system_code).await?;
     let name = validate_name(
         document
             .get("name")
@@ -754,7 +793,7 @@ pub async fn monster_update(
         set_image_metadata(&mut document, &id, image.as_ref());
     }
     document["contentHash"] = Value::String(canonical_hash(&document)?);
-    validate_monster(&document)?;
+    validate_monster(state.registry(), &document)?;
     let projection = monster_projection::normalize_projection(system_module.project(&document)?);
     let document_json = serde_json::to_string(&document).map_err(|_| {
         AppError::internal(
@@ -841,11 +880,6 @@ pub async fn monster_update(
         let _ = transaction.rollback().await;
         return Err(conflict());
     }
-    sqlx::query("DELETE FROM monster_profiles WHERE monster_id = ?")
-        .bind(&id)
-        .execute(&mut *transaction)
-        .await?;
-    sync_profiles(&mut transaction, &id, &document).await?;
     write_projection(&mut transaction, &id, &projection).await?;
     if let Some(change) = staged.as_mut() {
         if let Err(error) = change.apply() {
@@ -873,6 +907,15 @@ pub async fn monster_set_archived(
     archived: bool,
     expected_row_version: i64,
 ) -> AppResult<MonsterDto> {
+    set_monster_archived(&state, id, archived, expected_row_version).await
+}
+
+async fn set_monster_archived(
+    state: &AppState,
+    id: String,
+    archived: bool,
+    expected_row_version: i64,
+) -> AppResult<MonsterDto> {
     let pool = state.writable_pool().await?;
     let row = fetch_monster(&pool, &id, true).await?;
     if row.row_version != expected_row_version || row.status == "trashed" {
@@ -880,6 +923,7 @@ pub async fn monster_set_archived(
     }
     let status = if archived { "archived" } else { "active" };
     let document = update_document_state(
+        state.registry(),
         parse_document(&row.document_json)?,
         status,
         row.row_version + 1,
@@ -918,6 +962,7 @@ pub async fn monster_move_to_trash(
     }
     let previous_status = row.status.clone();
     let document = update_document_state(
+        state.registry(),
         parse_document(&row.document_json)?,
         "trashed",
         row.row_version + 1,
@@ -963,6 +1008,7 @@ pub async fn monster_restore(state: tauri::State<'_, AppState>, id: String) -> A
     }
     let status = row.previous_status.as_deref().unwrap_or("active");
     let document = update_document_state(
+        state.registry(),
         parse_document(&row.document_json)?,
         status,
         row.row_version + 1,
@@ -1112,22 +1158,28 @@ fn set_image_metadata(document: &mut Value, id: &str, image: Option<&NormalizedL
     }
 }
 
-fn update_document_state(mut document: Value, status: &str, row_version: i64) -> AppResult<Value> {
+fn update_document_state(
+    registry: &crate::systems::SystemRegistry,
+    mut document: Value,
+    status: &str,
+    row_version: i64,
+) -> AppResult<Value> {
     let now = format_time(OffsetDateTime::now_utc())?;
     document["status"] = json!(status);
     document["updatedAt"] = json!(now);
     document["rowVersion"] = json!(row_version);
     document["contentHash"] = json!(canonical_hash(&document)?);
-    validate_monster(&document)?;
+    validate_monster(registry, &document)?;
     Ok(document)
 }
 
 async fn ensure_library_system(
+    registry: &crate::systems::SystemRegistry,
     pool: &SqlitePool,
     id: &str,
     expected: &str,
 ) -> AppResult<&'static dyn MonsterSystemModule> {
-    let module = crate::system_registry::registry().require(expected)?;
+    let module = registry.require(expected)?;
     let system: Option<String> =
         sqlx::query_scalar("SELECT system_code FROM libraries WHERE id = ? AND deleted_at IS NULL")
             .bind(id)
@@ -1146,111 +1198,13 @@ async fn ensure_library_system(
     }
 }
 
-async fn sync_profiles(
-    transaction: &mut Transaction<'_, Sqlite>,
-    monster_id: &str,
-    document: &Value,
-) -> AppResult<()> {
-    let profiles = document
-        .get("profiles")
-        .and_then(Value::as_array)
-        .ok_or_else(|| {
-            AppError::new(
-                "MONSTER_PROFILES_INVALID",
-                "A ficha precisa conter ao menos um perfil.",
-            )
-        })?;
-    for profile in profiles {
-        let id = string_at(profile, "id")?;
-        let frequency = profile.get("frequency").ok_or_else(invalid_document)?;
-        let statistics = profile.get("statistics").ok_or_else(invalid_document)?;
-        let profile_json = canonical_hash(profile)?;
-        sqlx::query("INSERT INTO monster_profiles (id, monster_id, label, kind, is_primary, sort_order, frequency_code, frequency_other, organization, diet, quantity_encounter, size_text, morale_text, treasure_text, climate_terrain_notes, activity_notes, special_defenses_summary, magic_protection_summary, stats_json, content_hash) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
-            .bind(id)
-            .bind(monster_id)
-            .bind(string_at(profile, "label")?)
-            .bind(string_at(profile, "kind")?)
-            .bind(i64::from(profile.get("isPrimary").and_then(Value::as_bool).unwrap_or(false)))
-            .bind(profile.get("sortOrder").and_then(Value::as_i64).unwrap_or(0))
-            .bind(string_at(frequency, "code")?)
-            .bind(nullable_string_at(frequency, "other"))
-            .bind(string_at(profile, "organization")?)
-            .bind(string_at(profile, "diet")?)
-            .bind(string_at(profile, "quantityEncounter")?)
-            .bind(string_at(profile, "size")?)
-            .bind(scalar_string_at(profile, "morale")?)
-            .bind(string_at(profile, "treasure")?)
-            .bind(nullable_string_at(profile, "climateTerrainNotes"))
-            .bind(nullable_string_at(profile, "activityNotes"))
-            .bind(string_at(profile, "specialDefensesSummary").or_else(|_| string_at(statistics, "specialDefenses"))?)
-            .bind(string_at(profile, "magicProtectionSummary").or_else(|_| string_at(statistics, "magicResistance"))?)
-            .bind(serde_json::to_string(statistics).map_err(|_| invalid_document())?)
-            .bind(profile_json)
-            .execute(&mut **transaction)
-            .await?;
-        for (table, property) in [
-            ("profile_climates", "climates"),
-            ("profile_terrains", "terrains"),
-            ("profile_activity_periods", "activityPeriods"),
-        ] {
-            let entries = profile
-                .get(property)
-                .and_then(Value::as_array)
-                .ok_or_else(invalid_document)?;
-            for entry in entries {
-                let query = match table {
-                    "profile_climates" => {
-                        "INSERT INTO profile_climates (profile_id, code, other_text) VALUES (?, ?, ?)"
-                    }
-                    "profile_terrains" => {
-                        "INSERT INTO profile_terrains (profile_id, code, other_text) VALUES (?, ?, ?)"
-                    }
-                    _ => {
-                        "INSERT INTO profile_activity_periods (profile_id, code, other_text) VALUES (?, ?, ?)"
-                    }
-                };
-                sqlx::query(query)
-                    .bind(id)
-                    .bind(string_at(entry, "code")?)
-                    .bind(nullable_string_at(entry, "other"))
-                    .execute(&mut **transaction)
-                    .await?;
-            }
-        }
-    }
-    Ok(())
-}
-
-fn string_at<'a>(value: &'a Value, key: &str) -> AppResult<&'a str> {
-    value
-        .get(key)
-        .and_then(Value::as_str)
-        .ok_or_else(invalid_document)
-}
-
-fn scalar_string_at(value: &Value, key: &str) -> AppResult<String> {
-    value
-        .get(key)
-        .filter(|value| value.is_string() || value.is_number())
-        .map(|value| {
-            value
-                .as_str()
-                .map(str::to_owned)
-                .unwrap_or_else(|| value.to_string())
-        })
-        .ok_or_else(invalid_document)
-}
-
-fn nullable_string_at(value: &Value, key: &str) -> Option<String> {
-    value.get(key).and_then(Value::as_str).map(str::to_owned)
-}
-
 fn invalid_document() -> AppError {
     AppError::new(
         "MONSTER_DOCUMENT_INVALID",
         "A ficha contém dados incompatíveis com o contrato do sistema selecionado.",
     )
 }
+
 fn validate_name(value: &str) -> AppResult<String> {
     let name = value.trim();
     if name.is_empty() || name.chars().count() > 120 {
@@ -1290,6 +1244,7 @@ fn stage_monster_image(
 fn monster_image_path(id: &str) -> String {
     format!("{}/main.webp", monster_directory_path(id))
 }
+
 fn monster_directory_path(id: &str) -> String {
     format!("images/monsters/{id}")
 }
@@ -1405,7 +1360,168 @@ mod tests {
     use time::OffsetDateTime;
 
     use super::{MonsterListQuery, format_time, list_monster_page, validate_monster_list_query};
-    use crate::monster_validation::validate_monster;
+    use crate::monster_validation::validate_monster as validate_with_registry;
+
+    fn validate_monster(document: &Value) -> crate::error::AppResult<()> {
+        validate_with_registry(crate::system_registry::registry(), document)
+    }
+
+    #[path = "../../../../tests/fixtures/systems/fixture_system/native/mod.rs"]
+    mod fixture_native;
+
+    struct TestDataDir(std::path::PathBuf);
+
+    impl TestDataDir {
+        fn new() -> Self {
+            let path = std::env::temp_dir().join(format!("bmd-fase9-{}", uuid::Uuid::new_v4()));
+            std::fs::create_dir_all(&path).unwrap();
+            Self(path)
+        }
+    }
+
+    impl Drop for TestDataDir {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    #[tokio::test]
+    async fn injected_fixture_uses_real_create_update_lifecycle_import_and_list_without_profiles() {
+        let data_dir = TestDataDir::new();
+        let state = crate::database::AppState::with_registry(
+            data_dir.0.clone(),
+            fixture_native::registry(),
+        );
+        let pool = state.pool().await.unwrap();
+        assert!(crate::system_registry::registry().get("fixture_system").is_none());
+        assert_eq!(
+            sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM systems WHERE code = 'fixture_system' AND enabled = 1")
+                .fetch_one(&pool)
+                .await
+                .unwrap(),
+            1,
+            "AppState startup must synchronize the injected registry"
+        );
+
+        let library_id = "70000000-0000-4000-8000-000000000001";
+        sqlx::query("INSERT INTO libraries (id, system_code, name, sort_name, created_at, updated_at) VALUES (?, 'fixture_system', 'Fixture Library', 'fixture library', '2026-12-04T00:00:00Z', '2026-12-04T00:00:00Z')")
+            .bind(library_id)
+            .execute(&pool)
+            .await
+            .unwrap();
+
+        let created = super::create_monster(
+            &state,
+            library_id.to_owned(),
+            serde_json::json!({"systemCode":"fixture_system", "name":"Criatura de Teste", "rating":7, "notes":"texto", "tags":["alpha"]}),
+            None,
+        )
+        .await
+        .unwrap();
+        assert!(created.document.get("profiles").is_none());
+        let saved: String = sqlx::query_scalar("SELECT document_json FROM monsters WHERE id = ?")
+            .bind(created.document["id"].as_str().unwrap())
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        let saved: Value = serde_json::from_str(&saved).unwrap();
+        assert!(saved.get("profiles").is_none());
+        assert_eq!(
+            sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM monster_index WHERE monster_id = ?")
+                .bind(created.document["id"].as_str().unwrap())
+                .fetch_one(&pool)
+                .await
+                .unwrap(),
+            1
+        );
+        assert_eq!(
+            sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM monster_facets WHERE monster_id = ? AND facet_key = 'tag' AND facet_value = 'alpha'")
+                .bind(created.document["id"].as_str().unwrap())
+                .fetch_one(&pool)
+                .await
+                .unwrap(),
+            1
+        );
+
+        let mut request = super::MonsterListQuery {
+            library_id: library_id.to_owned(),
+            status: "all".to_owned(),
+            search: String::new(),
+            facets: [("tag".to_owned(), vec!["alpha".to_owned()])].into(),
+            favorite_only: false,
+            sort_direction: "asc".to_owned(),
+            page: 0,
+            page_size: 100,
+        };
+        let page = list_monster_page(&pool, &data_dir.0, &request).await.unwrap();
+        assert_eq!(page.total, 1);
+        assert_eq!(page.items[0].name, "Criatura de Teste");
+        request.facets.clear();
+        request.search = "alpha".into();
+        assert_eq!(list_monster_page(&pool, &data_dir.0, &request).await.unwrap().total, 1);
+
+        let mut changed = created.document.clone();
+        changed["rating"] = serde_json::json!(8);
+        changed["notes"] = serde_json::json!("texto atualizado");
+        changed["tags"] = serde_json::json!(["beta"]);
+        let updated = super::update_monster(
+            &state,
+            created.document["id"].as_str().unwrap().to_owned(),
+            changed,
+            None,
+            false,
+            1,
+        )
+        .await
+        .unwrap();
+        assert!(updated.document.get("profiles").is_none());
+        assert_eq!(updated.document["rating"], 8);
+        assert_eq!(
+            sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM monster_facets WHERE monster_id = ? AND facet_key = 'tag' AND facet_value = 'beta'")
+                .bind(updated.document["id"].as_str().unwrap())
+                .fetch_one(&pool)
+                .await
+                .unwrap(),
+            1
+        );
+        let archived = super::set_monster_archived(
+            &state,
+            updated.document["id"].as_str().unwrap().to_owned(),
+            true,
+            2,
+        )
+        .await
+        .unwrap();
+        assert_eq!(archived.document["status"], "archived");
+        assert!(archived.document.get("profiles").is_none());
+
+        let imported = super::portable_import_batch_service(
+            &state,
+            Some(library_id.to_owned()),
+            None,
+            "fixture_system".to_owned(),
+            None,
+            vec![super::PortableImportRecord {
+                document: serde_json::from_str(include_str!(
+                    "../../tests/fixtures/systems/fixture_system/fixtures/portable-import-document.json"
+                ))
+                .unwrap(),
+                image_data_url: None,
+            }],
+        )
+        .await
+        .unwrap();
+        let imported_document = &imported.monsters[0].document;
+        assert!(imported_document.get("profiles").is_none());
+        request.search.clear();
+        request.facets = [("tag".to_owned(), vec!["alpha".to_owned()])].into();
+        assert_eq!(list_monster_page(&pool, &data_dir.0, &request).await.unwrap().total, 1);
+        request.facets.clear();
+        request.search = "via pacote".into();
+        assert_eq!(list_monster_page(&pool, &data_dir.0, &request).await.unwrap().total, 1);
+
+        pool.close().await;
+    }
 
     #[test]
     fn complete_fixture_survives_json_round_trip() {
