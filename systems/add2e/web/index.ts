@@ -11,7 +11,7 @@ import fixture from '../../../fixtures/add2e/valid-monster.json';
 import { mapAdd2eMonster } from '../../../src/portable/mappers';
 import { mapPortableAdd2e } from '../../../src/portable/import-mappers';
 import { validatePortableMonster } from '../../../src/portable/validation';
-import type { Add2EMonster } from '../../../src/generated/add2e-monster';
+import type { Add2EMonster } from './generated/monster-v1';
 import type { MonsterRecord } from '../../../src/infrastructure/monsters';
 
 const descriptor = systemDescriptors.find((entry) => entry.code === 'add2e');

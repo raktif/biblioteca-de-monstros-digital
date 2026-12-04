@@ -1,79 +1,130 @@
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { dirname, relative, resolve, sep } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import Ajv2020 from 'ajv/dist/2020.js';
 import standaloneCode from 'ajv/dist/standalone/index.js';
+import { discoverSystems } from './generate-system-registry.mjs';
 
-const groups = [
-  {
-    output: new URL('../src/generated/ajv-domain-validators.js', import.meta.url),
-    declaration: new URL('../src/generated/ajv-domain-validators.d.ts', import.meta.url),
-    schemas: [
-      ['validateAdd2eSchema', '../schemas/add2e/v1/monster.schema.json'],
-      ['validateShadowlordsSchema', '../schemas/shadowlords3e/v1/monster.schema.json'],
-    ],
-  },
-  {
-    output: new URL('../src/generated/ajv-portable-validators.js', import.meta.url),
-    declaration: new URL('../src/generated/ajv-portable-validators.d.ts', import.meta.url),
-    common: '../schemas/portable/v1/common.schema.json',
-    schemas: [
-      ['validateAdd2ePortable', '../schemas/portable/v1/add2e-monster.schema.json'],
-      ['validateShadowlordsPortable', '../schemas/portable/v1/shadowlords3e-monster.schema.json'],
-      ['validateLibraryPortable', '../schemas/portable/v1/library.schema.json'],
-      ['validateManifestPortable', '../schemas/portable/v1/manifest.schema.json'],
-    ],
-  },
-];
-
+const repositoryRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const runtimeUcs2Length = resolve(repositoryRoot, 'src/generated/ajv-runtime-ucs2length.js');
+const runtimeEqual = resolve(repositoryRoot, 'src/generated/ajv-runtime-equal.js');
+const commonMonsterSchemaPath = resolve(repositoryRoot, 'schemas/core/v1/monster-common.schema.json');
 const checkOnly = process.argv.includes('--check');
 let stale = false;
 
-for (const group of groups) {
-  const ajv = new Ajv2020({
+function relativeDisplay(path) {
+  return relative(repositoryRoot, path).split(sep).join('/');
+}
+
+function moduleOutputPath(systemRoot) {
+  return resolve(systemRoot, 'web/generated/validators.js');
+}
+
+function runtimeSpecifier(outputPath, runtimePath) {
+  let specifier = relative(dirname(outputPath), runtimePath).split(sep).join('/');
+  if (!specifier.startsWith('.')) specifier = `./${specifier}`;
+  return specifier;
+}
+
+function rewriteRuntimeImports(code, outputPath) {
+  return code
+    .replace(
+      /const (func\d+) = require\("ajv\/dist\/runtime\/ucs2length"\)\.default;/g,
+      `import $1 from ${JSON.stringify(runtimeSpecifier(outputPath, runtimeUcs2Length))};`,
+    )
+    .replace(
+      /const (func\d+) = require\("ajv\/dist\/runtime\/equal"\)\.default;/g,
+      `import $1 from ${JSON.stringify(runtimeSpecifier(outputPath, runtimeEqual))};`,
+    );
+}
+
+async function writeOrCheck(files) {
+  for (const [path, content] of files) {
+    if (checkOnly) {
+      let current = '';
+      try { current = await readFile(path, 'utf8'); } catch { /* generated output is missing */ }
+      if (current !== content) {
+        console.error(`Validadores gerados desatualizados: ${relativeDisplay(path)}`);
+        stale = true;
+      }
+    } else {
+      await mkdir(dirname(path), { recursive: true });
+      await writeFile(path, content, 'utf8');
+      console.log(`Validadores gerados: ${relativeDisplay(path)}`);
+    }
+  }
+}
+
+function createAjv() {
+  return new Ajv2020({
     allErrors: true,
     strict: true,
     formats: { 'date-time': true },
     code: { source: true, esm: true },
   });
-  if (group.common) {
-    ajv.addSchema(JSON.parse(await readFile(new URL(group.common, import.meta.url), 'utf8')));
-  }
+}
 
+async function generateSystemValidators(system) {
+  const ajv = createAjv();
+  const commonMonsterSchema = JSON.parse(await readFile(commonMonsterSchemaPath, 'utf8'));
+  ajv.addSchema(commonMonsterSchema);
   const schemaIds = {};
-  for (const [exportName, schemaPath] of group.schemas) {
-    const schema = JSON.parse(await readFile(new URL(schemaPath, import.meta.url), 'utf8'));
+  const declarations = ["import type { ValidateFunction } from 'ajv';"];
+  for (const { version, path: schemaRelativePath } of system.schemas) {
+    const schemaPath = resolve(system.systemRoot, schemaRelativePath);
+    const schema = JSON.parse(await readFile(schemaPath, 'utf8'));
+    ajv.compile(schema);
+    const exportName = `validateMonsterV${version}`;
+    schemaIds[exportName] = schema.$id;
+    declarations.push(`export declare const ${exportName}: ValidateFunction;`);
+  }
+  declarations.push('');
+  const outputPath = moduleOutputPath(system.systemRoot);
+  const generated = rewriteRuntimeImports(standaloneCode(ajv, schemaIds), outputPath);
+  await writeOrCheck([
+    [outputPath, generated],
+    [outputPath.replace(/\.js$/, '.d.ts'), declarations.join('\n')],
+  ]);
+}
+
+async function generateLegacyPortableValidators() {
+  // Portable v1 is an immutable compatibility contract. Its four validators
+  // remain explicit until the separately specified portable v2 phase.
+  const output = resolve(repositoryRoot, 'src/generated/ajv-portable-validators.js');
+  const declaration = resolve(repositoryRoot, 'src/generated/ajv-portable-validators.d.ts');
+  const schemas = [
+    ['validateAdd2ePortable', 'schemas/portable/v1/add2e-monster.schema.json'],
+    ['validateShadowlordsPortable', 'schemas/portable/v1/shadowlords3e-monster.schema.json'],
+    ['validateLibraryPortable', 'schemas/portable/v1/library.schema.json'],
+    ['validateManifestPortable', 'schemas/portable/v1/manifest.schema.json'],
+  ];
+  const common = JSON.parse(await readFile(resolve(repositoryRoot, 'schemas/portable/v1/common.schema.json'), 'utf8'));
+  const ajv = createAjv();
+  ajv.addSchema(common);
+  const schemaIds = {};
+  for (const [exportName, schemaRelativePath] of schemas) {
+    const schema = JSON.parse(await readFile(resolve(repositoryRoot, schemaRelativePath), 'utf8'));
     ajv.compile(schema);
     schemaIds[exportName] = schema.$id;
   }
-
-  const generated = standaloneCode(ajv, schemaIds)
-    .replace(
-      /const (func\d+) = require\("ajv\/dist\/runtime\/ucs2length"\)\.default;/g,
-      'import $1 from "./ajv-runtime-ucs2length.js";',
-    )
-    .replace(
-      /const (func\d+) = require\("ajv\/dist\/runtime\/equal"\)\.default;/g,
-      'import $1 from "./ajv-runtime-equal.js";',
-    );
   const declarations = [
     "import type { ValidateFunction } from 'ajv';",
-    ...group.schemas.map(([exportName]) => `export declare const ${exportName}: ValidateFunction;`),
+    ...schemas.map(([exportName]) => `export declare const ${exportName}: ValidateFunction;`),
     '',
   ].join('\n');
-
-  for (const [path, content] of [[group.output, generated], [group.declaration, declarations]]) {
-    if (checkOnly) {
-      let current;
-      try { current = await readFile(path, 'utf8'); } catch { current = ''; }
-      if (current !== content) {
-        console.error(`Validadores gerados desatualizados: ${path.pathname}`);
-        stale = true;
-      }
-    } else {
-      await mkdir(new URL('.', path), { recursive: true });
-      await writeFile(path, content, 'utf8');
-      console.log(`Validadores gerados: ${path.pathname}`);
-    }
-  }
+  await writeOrCheck([
+    [output, rewriteRuntimeImports(standaloneCode(ajv, schemaIds), output)],
+    [declaration, declarations],
+  ]);
 }
 
-if (stale) process.exitCode = 1;
+try {
+  const systems = await discoverSystems();
+  if (!systems.length) throw new Error('Nenhum manifest de sistema foi encontrado.');
+  for (const system of systems) await generateSystemValidators(system);
+  await generateLegacyPortableValidators();
+  if (stale) process.exitCode = 1;
+} catch (error) {
+  console.error(error.message);
+  process.exitCode = 1;
+}

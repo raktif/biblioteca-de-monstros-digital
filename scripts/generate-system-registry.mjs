@@ -84,6 +84,7 @@ function validateDescriptor(manifest, directoryCode) {
 export async function discoverSystems(systemsRoot = defaultSystemsRoot) {
   const root = resolve(systemsRoot);
   const allowedRoot = dirname(root);
+  const commonSchemaPath = resolve(allowedRoot, 'schemas/core/v1/monster-common.schema.json');
   const names = (await readdir(root, { withFileTypes: true }))
     .filter((entry) => entry.isDirectory())
     .map((entry) => entry.name)
@@ -111,6 +112,13 @@ export async function discoverSystems(systemsRoot = defaultSystemsRoot) {
     let fixture;
     try { fixture = JSON.parse(await readFile(fixturePath, 'utf8')); } catch { fail(`${code}: fixture JSON parse failed.`); }
     const schemas = [];
+    const ajv = new Ajv2020({ allErrors: true, strict: false });
+    try {
+      const commonSchema = JSON.parse(await readFile(commonSchemaPath, 'utf8'));
+      ajv.addSchema(commonSchema);
+    } catch (error) {
+      if (error.code !== 'ENOENT') fail(`${code}: schema comum inválido (${error.message}).`);
+    }
     for (const version of manifest.monster.supportedSchemaVersions) {
       const schemaPath = manifest.monster.contracts[String(version)];
       const resolved = await requireFile(allowedRoot, systemRoot, schemaPath, `monster.contracts.${version}`, code);
@@ -121,7 +129,6 @@ export async function discoverSystems(systemsRoot = defaultSystemsRoot) {
         fail(`${code}: schema ${version} não contém JSON válido.`);
       }
     }
-    const ajv = new Ajv2020({ allErrors: true, strict: false });
     for (const { version, schema } of schemas) {
       let validate;
       try { validate = ajv.compile(schema); } catch (error) { fail(`${code}: schema ${version} inválido (${error.message}).`); }

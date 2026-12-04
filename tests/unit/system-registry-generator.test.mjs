@@ -1,8 +1,10 @@
 import { afterEach, describe, expect, it } from 'vitest';
+import { readFileSync } from 'node:fs';
 import { mkdtemp, mkdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { discoverSystems, generateRegistry } from '../../scripts/generate-system-registry.mjs';
+import { validateCommonFields, validateCommonSchema } from '../../scripts/generate-types.mjs';
 
 const temporaryRoots = [];
 
@@ -40,6 +42,29 @@ afterEach(async () => {
 });
 
 describe('descoberta dos manifests de sistema', () => {
+  it('mantém o schema comum aberto a propriedades específicas dos módulos', async () => {
+    const commonSchema = JSON.parse(await readFile(new URL('../../schemas/core/v1/monster-common.schema.json', import.meta.url), 'utf8'));
+    expect(() => validateCommonSchema(commonSchema)).not.toThrow();
+    expect(() => validateCommonSchema({ ...commonSchema, additionalProperties: false })).toThrow('SCHEMA_COMMON_CLOSED');
+  });
+
+  it('exige campos comuns estruturais nos schemas gerados, incluindo os legados', () => {
+    const common = JSON.parse(readFileSync(new URL('../../schemas/core/v1/monster-common.schema.json', import.meta.url), 'utf8'));
+    const compatible = structuredClone(common);
+    expect(() => validateCommonFields({ code: 'fixture' }, compatible, 1, common)).not.toThrow();
+
+    const missingRequired = structuredClone(compatible);
+    missingRequired.required = missingRequired.required.filter((field) => field !== 'updatedAt');
+    expect(() => validateCommonFields({ code: 'fixture' }, missingRequired, 1, common)).toThrow('SCHEMA_CORE_FIELDS_NOT_REQUIRED');
+
+    const missingProperties = { type: 'object', required: ['id'], properties: { id: {} } };
+    expect(() => validateCommonFields({ code: 'fixture' }, missingProperties, 1, common)).toThrow('SCHEMA_CORE_FIELDS_MISSING');
+
+    const incompatibleType = structuredClone(compatible);
+    incompatibleType.properties.name = { type: 'number' };
+    expect(() => validateCommonFields({ code: 'fixture' }, incompatibleType, 1, common)).toThrow('SCHEMA_CORE_FIELD_INCOMPATIBLE: fixture@1.name');
+  });
+
   it('ordena módulos, valida schemas e fixtures explícitos e gera saída determinística', async () => {
     const root = await fixtureRoot();
     const { systemsRoot } = await addModule(root, 'zeta-system');
@@ -73,6 +98,31 @@ describe('descoberta dos manifests de sistema', () => {
     const { systemsRoot, systemRoot } = await addModule(root, 'alpha-system');
     await writeFile(join(systemRoot, 'fixtures', 'valid.json'), '{"other":true}');
     await expect(discoverSystems(systemsRoot)).rejects.toThrow('fixture inválida para schema');
+  });
+
+  it('resolve o schema comum ao validar um contrato de módulo', async () => {
+    const root = await fixtureRoot();
+    const { systemsRoot, systemRoot } = await addModule(root, 'alpha-system');
+    const commonId = 'https://biblioteca-de-monstros-digital.local/schemas/core/v1/monster-common.schema.json';
+    const commonPath = join(root, 'schemas', 'core', 'v1', 'monster-common.schema.json');
+    await mkdir(join(root, 'schemas', 'core', 'v1'), { recursive: true });
+    await writeFile(commonPath, JSON.stringify({
+      $schema: 'https://json-schema.org/draft/2020-12/schema',
+      $id: commonId,
+      type: 'object',
+      required: ['id'],
+      properties: { id: { type: 'string' } },
+    }));
+    await writeFile(join(systemRoot, 'fixtures', 'valid.json'), '{"id":"monster-1","name":"fixture"}');
+    await writeFile(join(root, 'schemas', 'alpha-system', 'v1.json'), JSON.stringify({
+      $schema: 'https://json-schema.org/draft/2020-12/schema',
+      $id: 'https://biblioteca-de-monstros-digital.local/schemas/alpha-system/v1.json',
+      allOf: [{ $ref: commonId }],
+      type: 'object',
+      required: ['name'],
+      properties: { name: { type: 'string' } },
+    }));
+    await expect(discoverSystems(systemsRoot)).resolves.toHaveLength(1);
   });
 
   it('rejeita arquivo declarado cujo symlink escapa da raiz dos sistemas', async () => {

@@ -10,7 +10,7 @@
   },
   "scripts": {
     "dev": "vite",
-    "build": "node scripts/generate-system-registry.mjs && node scripts/generate-validators.mjs && tsc --noEmit && vite build",
+    "build": "node scripts/generate-system-registry.mjs && node scripts/generate-types.mjs && node scripts/generate-validators.mjs && tsc --noEmit && vite build",
     "check": "tsc --noEmit",
     "lint": "eslint .",
     "test": "vitest run",

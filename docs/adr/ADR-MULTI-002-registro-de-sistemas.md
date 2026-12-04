@@ -27,6 +27,12 @@ Enquanto a especificação normativa de portabilidade v2 não existir, os manife
 - A build nativa refaz o registro quando manifests, schemas ou arquivos nativos mudam.
 - A árvore de fixtures de teste pode ser fornecida a um gerador isolado; somente `systems/` é descoberta na build de produção.
 
+## Complemento da Fase 3
+
+Os geradores de tipos e validadores estruturais descobrem schemas pelos manifests e escrevem os artefatos em `systems/<code>/web/generated/`. Os schemas v1 publicados permanecem nos caminhos canônicos originais e passam por uma verificação estrutural dos campos comuns, sem alteração dos arquivos.
+
+A Fase 3 não conclui a remoção de todas as referências globais a sistemas que ainda existem no código legado. A validação e os tipos administrativos remanescentes serão desacoplados na Fase 8, quando ocorrer a relocação física completa. Os dispatchers de leitura portátil v1 permanecem como allowlist temporária de compatibilidade até a migração de portabilidade definida na Fase 7.
+
 ## Referências
 
 - Especificação arquitetural multi-sistemas v1.1, seções 6–9 e Fase 1.

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import add2eFixture from '../../fixtures/add2e/valid-monster.json';
 import shadowlordsFixture from '../../fixtures/shadowlords3e/valid-monster.json';
-import type { ShadowlordsMonster } from '../../src/generated/shadowlords3e-monster';
+import type { ShadowlordsMonster } from '../../systems/shadowlords3e/web/generated/monster-v1';
 import {
   validateAdd2eMonster,
   validateMonster,

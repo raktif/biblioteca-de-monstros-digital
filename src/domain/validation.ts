@@ -1,4 +1,5 @@
-import { validateAdd2eSchema, validateShadowlordsSchema } from '../generated/ajv-domain-validators';
+import { validateMonsterV1 as validateAdd2eSchema } from '../../systems/add2e/web/generated/validators';
+import { validateMonsterV1 as validateShadowlordsSchema } from '../../systems/shadowlords3e/web/generated/validators';
 import { formatValidationErrors } from './validation-messages';
 
 export interface ContractValidation {

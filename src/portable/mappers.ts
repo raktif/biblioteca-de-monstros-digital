@@ -1,5 +1,5 @@
-import type { Add2EMonster } from '../generated/add2e-monster';
-import type { ShadowlordsMonster } from '../generated/shadowlords3e-monster';
+import type { Add2EMonster } from '../../systems/add2e/web/generated/monster-v1';
+import type { ShadowlordsMonster } from '../../systems/shadowlords3e/web/generated/monster-v1';
 import type { Library } from '../infrastructure/libraries';
 import type { PortableLibrary, PortableMonster, PortableMonsterEnvelope, PortableProfile, PortableSource } from './types';
 import { portableIdentity } from './types';

@@ -11,7 +11,7 @@ import fixture from '../../../fixtures/shadowlords3e/valid-monster.json';
 import { mapShadowlordsMonster } from '../../../src/portable/mappers';
 import { mapPortableShadowlords } from '../../../src/portable/import-mappers';
 import { validatePortableMonster } from '../../../src/portable/validation';
-import type { ShadowlordsMonster } from '../../../src/generated/shadowlords3e-monster';
+import type { ShadowlordsMonster } from './generated/monster-v1';
 import type { MonsterRecord } from '../../../src/infrastructure/monsters';
 
 const descriptor = systemDescriptors.find((entry) => entry.code === 'shadowlords3e');

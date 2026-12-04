@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import type { ReactNode } from 'react';
-import type { Profile, ShadowlordsMonster } from '../generated/shadowlords3e-monster';
+import type { Profile, ShadowlordsMonster } from '../../systems/shadowlords3e/web/generated/monster-v1';
 import type { MonsterRecord } from '../infrastructure/monsters';
 import { LimitedMarkdown } from './LimitedMarkdown';
 import { TreasureReferences } from '../shared/treasure/TreasureReferences';

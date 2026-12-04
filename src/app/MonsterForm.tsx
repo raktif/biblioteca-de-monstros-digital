@@ -1,5 +1,5 @@
 import { useState, type FormEvent, type ReactNode } from 'react';
-import type { Add2EMonster, AuxiliaryTable, Climate, Profile, Source, Terrain } from '../generated/add2e-monster';
+import type { Add2EMonster, AuxiliaryTable, Climate, Profile, Source, Terrain } from '../../systems/add2e/web/generated/monster-v1';
 import { validateAdd2eMonster } from '../domain/validation';
 import { add2eActivityOptions as activityOptions, add2eTerrainOptions as terrainOptions } from '../domain/add2e-vocabularies';
 import { LimitedMarkdown } from './LimitedMarkdown';

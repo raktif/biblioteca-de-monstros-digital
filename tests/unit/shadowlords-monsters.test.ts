@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import fixture from '../../fixtures/shadowlords3e/valid-monster.json';
-import type { ShadowlordsMonster } from '../../src/generated/shadowlords3e-monster';
+import type { ShadowlordsMonster } from '../../systems/shadowlords3e/web/generated/monster-v1';
 import { createLibrary } from '../../src/infrastructure/libraries';
 import { createMonster, deleteMonsterPermanently, getMonster, listMonsters, moveMonsterToTrash, restoreMonster, updateMonster } from '../../src/infrastructure/monsters';
 

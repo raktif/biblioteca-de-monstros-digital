@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import type { Attack, DamageReduction, Dragon, Profile, ShadowlordsMonster, Skill, Spell, Trait } from '../generated/shadowlords3e-monster';
+import type { Attack, DamageReduction, Dragon, Profile, ShadowlordsMonster, Skill, Spell, Trait } from '../../systems/shadowlords3e/web/generated/monster-v1';
 import fixture from '../../fixtures/shadowlords3e/valid-monster.json';
 import { validateShadowlordsMonster } from '../domain/validation';
 import { LimitedMarkdown } from './LimitedMarkdown';

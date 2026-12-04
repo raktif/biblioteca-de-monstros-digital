@@ -12,8 +12,8 @@ import { readFavoriteMonsterIds, writeFavoriteMonsterIds } from '../../src/core/
 import { FavoriteStar } from '../../src/core/components/FavoriteStar';
 import { systemModule as add2eModule } from '../../systems/add2e/web';
 import { systemModule as shadowlordsModule } from '../../systems/shadowlords3e/web';
-import type { Add2EMonster } from '../../src/generated/add2e-monster';
-import type { ShadowlordsMonster } from '../../src/generated/shadowlords3e-monster';
+import type { Add2EMonster } from '../../systems/add2e/web/generated/monster-v1';
+import type { ShadowlordsMonster } from '../../systems/shadowlords3e/web/generated/monster-v1';
 import type { MonsterRecord, MonsterSummary } from '../../src/infrastructure/monsters';
 
 function summary(id: string, name: string, terrains: string[], activityPeriods: string[]): MonsterSummary {

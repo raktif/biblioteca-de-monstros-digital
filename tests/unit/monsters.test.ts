@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import fixture from '../../fixtures/add2e/valid-monster.json';
-import type { Add2EMonster } from '../../src/generated/add2e-monster';
+import type { Add2EMonster } from '../../systems/add2e/web/generated/monster-v1';
 import { createLibrary } from '../../src/infrastructure/libraries';
 import {
   createMonster, deleteMonsterPermanently, getMonster, listMonsters, updateMonster,

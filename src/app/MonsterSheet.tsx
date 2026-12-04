@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import type { ReactNode } from 'react';
-import type { Add2EMonster, Profile } from '../generated/add2e-monster';
+import type { Add2EMonster, Profile } from '../../systems/add2e/web/generated/monster-v1';
 import type { MonsterRecord } from '../infrastructure/monsters';
 import { LimitedMarkdown } from './LimitedMarkdown';
 import { TreasureReferences } from '../shared/treasure/TreasureReferences';
