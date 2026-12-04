@@ -1,13 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
-import { initializeRuntime, type RuntimeInfo } from '../infrastructure/runtime';
+import { initializeRuntime, openProjectionBackupFolder, retryProjectionBackfill, type RuntimeInfo } from '../infrastructure/runtime';
 import {
   createLibrary, deleteLibraryPermanently, listLibraries, listTrashedLibraries, moveLibraryToTrash,
   restoreLibrary, updateLibrary, type Library, type SystemCode,
 } from '../infrastructure/libraries';
 import {
-  createMonster, deleteMonsterPermanently, getMonster, listMonsters, moveMonsterToTrash,
+  createMonster, deleteMonsterPermanently, getMonster, listMonsters, queryMonsters, moveMonsterToTrash,
   restoreMonster, setMonsterArchived, updateMonster, type MonsterRecord, type MonsterStatus,
-  type MonsterSummary, type MonsterDocument,
+  type MonsterSummary, type MonsterDocument, type MonsterListQuery,
 } from '../infrastructure/monsters';
 import { MonsterBrowser } from './MonsterBrowser';
 import { PortableImportWizard } from './PortableImportWizard';
@@ -19,7 +19,7 @@ import { OperationProgressDialog } from './OperationProgressDialog';
 import { registeredSystems } from '../generated/system-registry';
 import { SystemRegistry } from '../core/systems/registry';
 import type { CoreMonsterDocument, RpgSystemModule } from '../core/systems/system-module';
-import { favoriteStore, readFavoriteMonsterIds, removeFavoritesAfterDelete } from '../core/preferences/favorites';
+import { initializeFavorites, removeFavoritesAfterDelete, setFavoriteStatus } from '../core/preferences/favorites';
 import { readColorMode, writeColorMode, type ColorMode } from '../core/preferences/app-preferences';
 import { FavoriteStar } from '../core/components/FavoriteStar';
 import './app.css';
@@ -37,7 +37,8 @@ function App() {
   const [page, setPage] = useState<Page>('libraries');
   const [selected, setSelected] = useState<Library | null>(null);
   const [monsterRows, setMonsterRows] = useState<MonsterSummary[]>([]);
-  const [favoriteMonsterIds, setFavoriteMonsterIds] = useState<string[]>(() => readFavoriteMonsterIds());
+  const [monsterTotal, setMonsterTotal] = useState(0);
+  const [favoriteMonsterIds, setFavoriteMonsterIds] = useState<string[]>([]);
   const [colorMode, setColorMode] = useState<ColorMode>(readColorMode);
   const [monsterStatusView, setMonsterStatusView] = useState<MonsterStatus>('active');
   const [monsterRecord, setMonsterRecord] = useState<MonsterRecord | null>(null);
@@ -52,6 +53,8 @@ function App() {
   const [draft, setDraft] = useState<Draft>(emptyDraft);
   const [busy, setBusy] = useState(true);
   const [readOnly, setReadOnly] = useState(false);
+  const [recoveryFailure, setRecoveryFailure] = useState<RuntimeInfo['projectionFailure']>(null);
+  const [backupOpening, setBackupOpening] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [deleteName, setDeleteName] = useState('');
@@ -92,7 +95,15 @@ function App() {
   useEffect(() => {
     let alive = true;
     initializeRuntime().then(async (info) => {
-      if (alive) setRuntime(info);
+      if (!alive) return;
+      setRuntime(info);
+      if (info.recoveryRequired) {
+        setReadOnly(true);
+        setRecoveryFailure(info.projectionFailure ?? null);
+        return;
+      }
+      const favorites = await initializeFavorites();
+      if (alive) setFavoriteMonsterIds(favorites);
       await refresh();
     }).catch((reason: unknown) => {
       if (alive) { setReadOnly(true); setError(errorMessage(reason)); }
@@ -188,10 +199,18 @@ function App() {
 
   async function refreshMonsterRows(libraryId: string, status: MonsterStatus) {
     const requestId = ++monsterListRequest.current;
-    const rows = await listMonsters(libraryId, status);
-    if (requestId === monsterListRequest.current) setMonsterRows(rows);
-    return rows;
+    const result = await queryMonsters({ libraryId, status, page: 0, pageSize: 100 });
+    if (requestId === monsterListRequest.current) { setMonsterRows(result.items); setMonsterTotal(result.total); }
+    return result.items;
   }
+
+  const queryMonsterRows = useCallback(async (query: MonsterListQuery) => {
+    const requestId = ++monsterListRequest.current;
+    try {
+      const result = await queryMonsters(query);
+      if (requestId === monsterListRequest.current) { setMonsterRows(result.items); setMonsterTotal(result.total); }
+    } catch (reason) { if (requestId === monsterListRequest.current) setError(errorMessage(reason)); }
+  }, []);
 
   async function openLibrary(item: Library) {
     setSelected(item); setPage('detail'); setMonsterRows([]); setMonsterRecord(null); setMonsterEditor(false); setMonsterDraft(null); setMonsterStatusView('active'); setMonsterError('');
@@ -222,9 +241,12 @@ function App() {
     } catch (reason) { setMonsterError(errorMessage(reason)); }
   }
 
-  function toggleFavoriteMonster(id: string) {
-    const next = favoriteStore.setFavorite(id, !favoriteMonsterIds.includes(id));
-    setFavoriteMonsterIds([...next]);
+  async function toggleFavoriteMonster(id: string) {
+    try {
+      const next = await setFavoriteStatus(id, !favoriteMonsterIds.includes(id));
+      setFavoriteMonsterIds(next);
+      if (selected) await queryMonsterRows({ libraryId: selected.id, status: monsterStatusView, page: 0, pageSize: 100 });
+    } catch (reason) { setError(errorMessage(reason)); }
   }
 
   async function saveMonster(document: MonsterDocument, imageDataUrl: string | null, removeImage: boolean) {
@@ -235,7 +257,7 @@ function App() {
         ? await updateMonster(monsterEditor.document.id, document, imageDataUrl, removeImage, monsterEditor.document.rowVersion ?? 1)
         : await createMonster(selected.id, document, imageDataUrl);
       setMonsterEditor(false); setMonsterDraft(null); setMonsterRecord(saved); setMonsterStatusView(saved.document.status);
-      setMonsterRows(await listMonsters(selected.id, saved.document.status));
+      await refreshMonsterRows(selected.id, saved.document.status);
       setNotice(monsterEditor ? 'Ficha atualizada.' : 'Monstro cadastrado.');
       await refresh();
     } catch (reason) { setMonsterError(errorMessage(reason)); }
@@ -247,18 +269,18 @@ function App() {
     try {
       const saved = await setMonsterArchived(monsterRecord.document.id, archived, monsterRecord.document.rowVersion ?? 1);
       setMonsterRecord(saved); setMonsterStatusView(saved.document.status);
-      if (selected) setMonsterRows(await listMonsters(selected.id, saved.document.status));
+      if (selected) await refreshMonsterRows(selected.id, saved.document.status);
       setNotice(archived ? 'Monstro arquivado.' : 'Monstro desarquivado.'); await refresh();
     } catch (reason) { setError(errorMessage(reason)); }
   }
 
   async function trashMonster(item: MonsterSummary) {
-    try { await moveMonsterToTrash(item.id, item.rowVersion); setMonsterRecord(null); if (selected) setMonsterRows(await listMonsters(selected.id, monsterStatusView)); setNotice(`“${item.name}” foi movido para a lixeira.`); await refresh(); }
+    try { await moveMonsterToTrash(item.id, item.rowVersion); setMonsterRecord(null); if (selected) await refreshMonsterRows(selected.id, monsterStatusView); setNotice(`“${item.name}” foi movido para a lixeira.`); await refresh(); }
     catch (reason) { setError(errorMessage(reason)); }
   }
 
   async function restoreTrashedMonster(item: MonsterSummary) {
-    try { await restoreMonster(item.id); if (selected) setMonsterRows(await listMonsters(selected.id, 'trashed')); setNotice(`“${item.name}” foi restaurado.`); }
+    try { await restoreMonster(item.id); if (selected) await refreshMonsterRows(selected.id, 'trashed'); setNotice(`“${item.name}” foi restaurado.`); }
     catch (reason) { setError(errorMessage(reason)); }
   }
 
@@ -266,7 +288,7 @@ function App() {
     try {
       const favorites = await removeFavoritesAfterDelete([item.id], () => deleteMonsterPermanently(item.id, monsterDeleteName));
       setFavoriteMonsterIds([...favorites]);
-      setMonsterDelete(null); setMonsterDeleteName(''); if (selected) setMonsterRows(await listMonsters(selected.id, 'trashed')); setNotice('Monstro excluído definitivamente.'); await refresh();
+      setMonsterDelete(null); setMonsterDeleteName(''); if (selected) await refreshMonsterRows(selected.id, 'trashed'); setNotice('Monstro excluído definitivamente.'); await refresh();
     }
     catch (reason) { setError(errorMessage(reason)); }
   }
@@ -305,6 +327,7 @@ function App() {
   }
 
   if (busy && !runtime && !error) return <main className="loading" role="status">Preparando sua biblioteca…</main>;
+  if (runtime?.recoveryRequired) return <main className="startup-error"><section><p className="kicker">RECUPERAÇÃO NECESSÁRIA · SOMENTE LEITURA</p><h1>Não foi possível preparar a pesquisa</h1><p>A projeção local não foi concluída. Seus documentos permanecem preservados; a aplicação está em modo somente leitura.</p>{recoveryFailure && <div className="recovery-diagnostic"><p><strong>Ficha:</strong> {recoveryFailure.monsterId}</p><p><strong>Sistema:</strong> {recoveryFailure.systemCode}</p><p><strong>Erro:</strong> {recoveryFailure.errorCode} — {recoveryFailure.message}</p><p><strong>Correlação:</strong> {recoveryFailure.correlationId}</p><p><strong>Data:</strong> {recoveryFailure.failedAt}</p></div>}<div className="dialog-actions"><button className="primary-button" disabled={busy} onClick={async () => { setBusy(true); try { const result = await retryProjectionBackfill(); setRuntime(result); setRecoveryFailure(result.projectionFailure ?? null); setReadOnly(!!result.recoveryRequired); if (!result.recoveryRequired) { setFavoriteMonsterIds(await initializeFavorites()); await refresh(); } } catch (reason) { setError(errorMessage(reason)); } finally { setBusy(false); } }}>Tentar novamente</button>{runtime.backupAvailable && <button className="secondary-button" disabled={backupOpening} onClick={async () => { setBackupOpening(true); try { await openProjectionBackupFolder(); } catch (reason) { setError(errorMessage(reason)); } finally { setBackupOpening(false); } }}>Abrir pasta de backup</button>}</div>{error && <p role="alert">{error}</p>}</section></main>;
   if (readOnly) return <main className="startup-error"><section><p className="kicker">ARMAZENAMENTO INDISPONÍVEL</p><h1>Não foi possível abrir seus dados</h1><p>{error}</p><p>A aplicação iniciou em modo somente leitura para proteger os dados existentes. Feche e abra novamente; se o problema continuar, compartilhe o código de correlação com o suporte.</p><button className="secondary-button" onClick={() => window.location.reload()}>Tentar novamente</button></section></main>;
 
   return <div className="app-shell" data-theme={colorMode}>
@@ -335,7 +358,7 @@ function App() {
         <div className="detail-banner">{selected.imageDataUrl ? <img src={selected.imageDataUrl} alt="" style={{ objectPosition: `${selected.cropX}% ${selected.cropY}%` }} /> : <span aria-hidden="true">♧</span>}{selected.imageDataUrl && <button type="button" className="edit-cover-crop" disabled={readOnly} aria-label="Editar recorte da capa" title="Editar recorte da capa" onClick={(event) => { const banner = event.currentTarget.parentElement?.getBoundingClientRect(); if (banner?.height) setCropAspectRatio(banner.width / banner.height); setCropEditorOpen(true); }}>✎</button>}</div>
         <div className="detail-heading"><div><span className="system-label">{selected.systemName}</span><h1>{selected.name}</h1><p className="subtitle">{selected.activeMonsterCount} monstros ativos · {selected.totalMonsterCount} no total</p></div><div className="detail-actions"><button className="secondary-button portable-action" disabled={readOnly} onClick={() => setPortableImportMode('monster')}><span aria-hidden="true">↧</span> Importar monstro</button><button className="secondary-button portable-action" onClick={() => void exportSelectedLibrary()}><span aria-hidden="true">↥</span> Exportar biblioteca</button><button className="secondary-button" disabled={readOnly} onClick={() => beginEdit(selected)}>Editar biblioteca</button><button className="danger-button" disabled={readOnly} onClick={() => void removeLibrary(selected)}>Remover</button></div></div>
         <div className="monster-list-header"><div className="monster-list-tabs" role="tablist" aria-label="Estado dos monstros">{(['active','archived','trashed'] as const).map((status) => <button key={status} role="tab" aria-selected={monsterStatusView === status} className={monsterStatusView === status ? 'monster-list-tab selected' : 'monster-list-tab'} onClick={async () => { setMonsterStatusView(status); setMonsterRecord(null); try { await refreshMonsterRows(selected.id, status); } catch (reason) { setError(errorMessage(reason)); } }}>{status === 'active' ? 'Ativos' : status === 'archived' ? 'Arquivados' : 'Lixeira'}</button>)}</div><div className="monster-header-actions">{monsterStatusView === 'active' && systemModule && <button className="primary-button" onClick={() => void beginCreateMonster()}>＋ Novo monstro</button>}</div></div>
-        <MonsterBrowser libraryId={selected.id} facets={systemModule?.facets ?? []} rows={monsterRows} status={monsterStatusView} favoriteIds={favoriteMonsterIds} onToggleFavorite={(item) => toggleFavoriteMonster(item.id)} onOpen={(item) => void openMonster(item)} onRestore={(item) => void restoreTrashedMonster(item)} onDelete={(item) => { setMonsterDelete(item); setMonsterDeleteName(''); }} onRemove={(item) => void trashMonster(item)} onExport={(item) => void exportMonsterById(item.id, item.name)} />
+        <MonsterBrowser libraryId={selected.id} facets={systemModule?.facets ?? []} rows={monsterRows} total={monsterTotal} onQueryChange={queryMonsterRows} status={monsterStatusView} favoriteIds={favoriteMonsterIds} onToggleFavorite={(item) => void toggleFavoriteMonster(item.id)} onOpen={(item) => void openMonster(item)} onRestore={(item) => void restoreTrashedMonster(item)} onDelete={(item) => { setMonsterDelete(item); setMonsterDeleteName(''); }} onRemove={(item) => void trashMonster(item)} onExport={(item) => void exportMonsterById(item.id, item.name)} />
         {monsterRows.length === 0 && monsterStatusView === 'active' && systemModule && <button className="primary-button" onClick={() => void beginCreateMonster()}>Cadastrar primeiro monstro</button>}
       </section>}
 

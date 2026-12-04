@@ -3,11 +3,25 @@ import fixture from '../../fixtures/add2e/valid-monster.json';
 import type { Add2EMonster } from '../../systems/add2e/web/generated/monster-v1';
 import { createLibrary } from '../../src/infrastructure/libraries';
 import {
-  createMonster, deleteMonsterPermanently, getMonster, listMonsters, updateMonster,
+  createMonster, deleteMonsterPermanently, getMonster, listMonsters, queryMonsters, updateMonster,
   moveMonsterToTrash, restoreMonster, setMonsterArchived,
 } from '../../src/infrastructure/monsters';
 
 describe('fichas AD&D no adaptador de navegador', () => {
+  it('pesquisa searchText projetado não facetado e preserva secondaryLabel', async () => {
+    const library = await createLibrary({ name: `Biblioteca de teste ${crypto.randomUUID()}`, systemCode: 'add2e' });
+    const source = structuredClone(fixture) as Add2EMonster;
+    source.name = 'Criatura de teste';
+    source.editorialCategory = 'Arquivo Élfico';
+    const created = await createMonster(library.id, source, null);
+    const result = await queryMonsters({ libraryId: library.id, status: 'active', search: '  ARQUIVO   elfíco  ' });
+
+    expect(result.total).toBe(1);
+    expect(result.items[0].secondaryLabel).toBe('Arquivo Élfico');
+    expect(result.items[0].searchText).toContain('Arquivo Élfico');
+    expect(result.items[0].id).toBe(created.document.id);
+  });
+
   it('faz round-trip de perfis, psionismo, tabela e referências e percorre o ciclo de vida', async () => {
     const library = await createLibrary({ name: `Biblioteca de teste ${crypto.randomUUID()}`, systemCode: 'add2e' });
     const source = structuredClone(fixture) as Add2EMonster;

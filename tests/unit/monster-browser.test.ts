@@ -20,9 +20,9 @@ describe('normalização da busca da listagem', () => {
   it('filtra, ordena e entrega o primeiro lote visual em um acervo de 5.000 registros', () => {
     const rows = Array.from({ length: 5_000 }, (_, index) => ({
       id: `id-${String(index).padStart(5, '0')}`, libraryId: 'library', name: index % 100 === 0 ? `Dragão ${index}` : `Criatura ${index}`,
-      editorialCategory: null, status: 'active' as const, imageDataUrl: null,
+      secondaryLabel: null, status: 'active' as const, imageDataUrl: null,
       updatedAt: '2026-11-25T00:00:00Z', createdAt: `2026-11-${String(index % 28 + 1).padStart(2, '0')}T00:00:00Z`, rowVersion: 1,
-      terrains: index % 2 ? ['deserts'] : ['underground'], activityPeriods: index % 3 ? ['night'] : ['day'],
+      facets: { terrain: index % 2 ? ['deserts'] : ['underground'], activity_period: index % 3 ? ['night'] : ['day'] }, favorite: false,
     })) satisfies MonsterSummary[];
     const started = performance.now();
     const matching = filterMonsterRows(rows, 'dragao', { terrain: ['deserts', 'underground'], activity_period: ['night'] }, add2eModule.facets, 'asc');

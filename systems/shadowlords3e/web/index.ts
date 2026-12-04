@@ -42,8 +42,8 @@ const Viewer: ComponentType<SystemViewerProps<ShadowlordsMonster>> = (props) => 
 });
 
 const facets: readonly FacetDefinition[] = [
-  { key: 'terrain', label: 'Terreno', selection: 'multi', options: terrainOptions.map(([value, label]) => ({ value, label })), valuesFromSummary: (summary) => Array.isArray((summary as { terrains?: unknown }).terrains) ? (summary as { terrains: string[] }).terrains : [] },
-  { key: 'activity_period', label: 'Período de atividade', selection: 'multi', options: activityOptions.map(([value, label]) => ({ value, label })), valuesFromSummary: (summary) => Array.isArray((summary as { activityPeriods?: unknown }).activityPeriods) ? (summary as { activityPeriods: string[] }).activityPeriods : [] },
+  { key: 'terrain', label: 'Terreno', selection: 'multi', options: terrainOptions.map(([value, label]) => ({ value, label })), valuesFromSummary: (summary) => (summary as { facets?: Record<string, string[]> }).facets?.terrain ?? [] },
+  { key: 'activity_period', label: 'Período de atividade', selection: 'multi', options: activityOptions.map(([value, label]) => ({ value, label })), valuesFromSummary: (summary) => (summary as { facets?: Record<string, string[]> }).facets?.activity_period ?? [] },
 ];
 
 const portable: PortableCodec<ShadowlordsMonster> = {

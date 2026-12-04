@@ -18,9 +18,9 @@ import type { MonsterRecord, MonsterSummary } from '../../src/infrastructure/mon
 
 function summary(id: string, name: string, terrains: string[], activityPeriods: string[]): MonsterSummary {
   return {
-    id, libraryId: 'library-1', name, editorialCategory: null, status: 'active', imageDataUrl: null,
+    id, libraryId: 'library-1', name, secondaryLabel: null, status: 'active', imageDataUrl: null,
     updatedAt: '2026-12-01T12:00:00Z', createdAt: '2026-11-01T12:00:00Z', rowVersion: 1,
-    terrains, activityPeriods,
+    facets: { terrain: terrains, activity_period: activityPeriods }, favorite: false,
   };
 }
 

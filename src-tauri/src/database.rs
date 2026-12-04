@@ -110,14 +110,27 @@ impl AppState {
             .await?;
 
         sync_system_catalog(&pool, system_registry::registry()).await?;
-        libraries::run_startup_maintenance(&pool, &self.app_data_dir).await?;
+        let projection_ready =
+            crate::monster_projection::run_backfill(&pool, system_registry::registry()).await?;
+        if projection_ready {
+            libraries::run_startup_maintenance(&pool, &self.app_data_dir).await?;
+        } else {
+            log::error!("Inicialização em RECOVERY_REQUIRED: backfill de projeções falhou.");
+        }
         log::info!("Banco local inicializado e migrações aplicadas.");
         *guard = Some(pool.clone());
         Ok(pool)
     }
 
+    pub async fn writable_pool(&self) -> AppResult<SqlitePool> {
+        let pool = self.pool().await?;
+        crate::monster_projection::ensure_ready(&pool).await?;
+        Ok(pool)
+    }
+
     pub async fn run_maintenance(&self) -> AppResult<()> {
         let pool = self.pool().await?;
+        crate::monster_projection::ensure_ready(&pool).await?;
         libraries::run_startup_maintenance(&pool, &self.app_data_dir).await
     }
 }
@@ -184,6 +197,7 @@ pub fn utc_now() -> AppResult<String> {
 mod tests {
     use crate::{
         error::AppResult,
+        system_registry,
         systems::{
             MonsterFacet, MonsterProjection, MonsterSystemModule, SystemDescriptor, SystemRegistry,
         },
@@ -591,5 +605,121 @@ mod tests {
                 .await;
             assert!(result.is_err(), "trigger must reject {field} mismatch");
         }
+    }
+
+    #[tokio::test]
+    async fn projection_backfill_completes_empty_and_mixed_system_databases_without_rewriting_documents()
+     {
+        let empty = test_pool().await;
+        super::MIGRATOR.run(&empty).await.unwrap();
+        assert!(
+            crate::monster_projection::run_backfill(&empty, system_registry::registry())
+                .await
+                .unwrap()
+        );
+        assert_eq!(
+            crate::monster_projection::status(&empty)
+                .await
+                .unwrap()
+                .state,
+            "complete"
+        );
+
+        let mixed = test_pool().await;
+        super::MIGRATOR.run(&mixed).await.unwrap();
+        insert_legacy_monster(&mixed, "add2e").await;
+        insert_legacy_monster(&mixed, "shadowlords3e").await;
+        let documents_before: Vec<String> =
+            sqlx::query_scalar("SELECT document_json FROM monsters ORDER BY id")
+                .fetch_all(&mixed)
+                .await
+                .unwrap();
+
+        assert!(
+            crate::monster_projection::run_backfill(&mixed, system_registry::registry())
+                .await
+                .unwrap()
+        );
+        let indexed: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM monster_index")
+            .fetch_one(&mixed)
+            .await
+            .unwrap();
+        assert_eq!(indexed, 2);
+        let facets: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM monster_facets")
+            .fetch_one(&mixed)
+            .await
+            .unwrap();
+        assert!(facets > 0);
+        let documents_after: Vec<String> =
+            sqlx::query_scalar("SELECT document_json FROM monsters ORDER BY id")
+                .fetch_all(&mixed)
+                .await
+                .unwrap();
+        assert_eq!(documents_after, documents_before);
+    }
+
+    #[tokio::test]
+    async fn failed_projection_backfill_stays_read_only_until_explicit_retry_after_repair() {
+        let pool = test_pool().await;
+        super::MIGRATOR.run(&pool).await.unwrap();
+        insert_legacy_monster(&pool, "add2e").await;
+        let id: String = sqlx::query_scalar("SELECT id FROM monsters LIMIT 1")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        let saved_document: String =
+            sqlx::query_scalar("SELECT document_json FROM monsters WHERE id = ?")
+                .bind(&id)
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        let mut invalid: Value = serde_json::from_str(&saved_document).unwrap();
+        invalid["unexpectedProjectionTestField"] = serde_json::json!(true);
+        sqlx::query("UPDATE monsters SET document_json = ? WHERE id = ?")
+            .bind(invalid.to_string())
+            .bind(&id)
+            .execute(&pool)
+            .await
+            .unwrap();
+
+        assert!(
+            !crate::monster_projection::run_backfill(&pool, system_registry::registry())
+                .await
+                .unwrap()
+        );
+        let failed = crate::monster_projection::status(&pool).await.unwrap();
+        assert_eq!(failed.state, "failed");
+        assert_eq!(failed.failure.unwrap().monster_id, id);
+        assert!(
+            crate::monster_projection::ensure_ready(&pool)
+                .await
+                .is_err()
+        );
+
+        sqlx::query("UPDATE monsters SET document_json = ? WHERE id = ?")
+            .bind(saved_document)
+            .bind(&id)
+            .execute(&pool)
+            .await
+            .unwrap();
+        assert!(
+            crate::monster_projection::retry(&pool, system_registry::registry())
+                .await
+                .unwrap()
+        );
+        assert_eq!(
+            crate::monster_projection::status(&pool)
+                .await
+                .unwrap()
+                .state,
+            "complete"
+        );
+        let indexed: i64 =
+            sqlx::query_scalar("SELECT COUNT(*) FROM monster_index WHERE monster_id = ?")
+                .bind(id)
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        assert_eq!(indexed, 1);
     }
 }
