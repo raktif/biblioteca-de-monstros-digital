@@ -16,6 +16,7 @@ use crate::{
     error::{AppError, AppResult},
     images::{NormalizedLibraryImage, StagedImageChange},
     monster_validation::{canonical_hash, validate_monster},
+    systems::MonsterSystemModule,
 };
 
 #[derive(Debug, Serialize)]
@@ -161,7 +162,7 @@ pub async fn monster_create(
         .and_then(Value::as_str)
         .ok_or_else(invalid_document)?
         .to_owned();
-    ensure_library_system(&pool, &library_id, &system_code).await?;
+    let system_module = ensure_library_system(&pool, &library_id, &system_code).await?;
     let id = Uuid::new_v4().to_string();
     let now = format_time(OffsetDateTime::now_utc())?;
     let name = validate_name(
@@ -180,6 +181,7 @@ pub async fn monster_create(
         &id,
         &library_id,
         &system_code,
+        system_module.descriptor(),
         "active",
         1,
         &now,
@@ -206,12 +208,13 @@ pub async fn monster_create(
         .map(|image| stage_monster_image(state.app_data_dir(), &id, Some(image)))
         .transpose()?;
     let mut transaction = pool.begin().await?;
-    sqlx::query("INSERT INTO monsters (id, library_id, name, sort_name, status, schema_key, schema_version, document_json, image_path, thumbnail_path, image_hash, image_width, image_height, content_hash, created_at, updated_at, row_version) VALUES (?, ?, ?, ?, 'active', ?, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)")
+    sqlx::query("INSERT INTO monsters (id, library_id, name, sort_name, status, schema_key, schema_version, document_json, image_path, thumbnail_path, image_hash, image_width, image_height, content_hash, created_at, updated_at, row_version) VALUES (?, ?, ?, ?, 'active', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)")
         .bind(&id)
         .bind(&library_id)
         .bind(&name)
         .bind(sort_name)
-        .bind(schema_key(&system_code)?)
+        .bind(document.get("schemaKey").and_then(Value::as_str).ok_or_else(invalid_document)?)
+        .bind(document.get("schemaVersion").and_then(Value::as_i64).ok_or_else(invalid_document)?)
         .bind(&document_json)
         .bind(&image_path)
         .bind(image_path.as_ref().map(|path| path.replace("main.webp", "thumb.webp")))
@@ -276,7 +279,7 @@ pub async fn monster_update(
             "O sistema da ficha nÃ£o pode ser alterado.",
         ));
     }
-    ensure_library_system(&pool, &library_id, &system_code).await?;
+    let system_module = ensure_library_system(&pool, &library_id, &system_code).await?;
     let name = validate_name(
         document
             .get("name")
@@ -297,6 +300,7 @@ pub async fn monster_update(
         &id,
         &library_id,
         &system_code,
+        system_module.descriptor(),
         status,
         row_version,
         previous
@@ -631,6 +635,7 @@ fn set_common_fields(
     id: &str,
     library_id: &str,
     system_code: &str,
+    descriptor: &crate::systems::SystemDescriptor,
     status: &str,
     row_version: i64,
     created_at: &str,
@@ -645,8 +650,11 @@ fn set_common_fields(
     object.insert("id".into(), json!(id));
     object.insert("libraryId".into(), json!(library_id));
     object.insert("systemCode".into(), json!(system_code));
-    object.insert("schemaKey".into(), json!(schema_key(system_code)?));
-    object.insert("schemaVersion".into(), json!(1));
+    object.insert("schemaKey".into(), json!(descriptor.schema_key));
+    object.insert(
+        "schemaVersion".into(),
+        json!(descriptor.current_schema_version),
+    );
     object.insert("status".into(), json!(status));
     object.insert("createdAt".into(), json!(created_at));
     object.insert("updatedAt".into(), json!(updated_at));
@@ -675,20 +683,19 @@ fn update_document_state(mut document: Value, status: &str, row_version: i64) ->
     Ok(document)
 }
 
-async fn ensure_library_system(pool: &SqlitePool, id: &str, expected: &str) -> AppResult<()> {
-    if !matches!(expected, "add2e" | "shadowlords3e") {
-        return Err(AppError::new(
-            "MONSTER_SYSTEM_INVALID",
-            "O sistema da ficha nÃ£o Ã© reconhecido.",
-        ));
-    }
+async fn ensure_library_system(
+    pool: &SqlitePool,
+    id: &str,
+    expected: &str,
+) -> AppResult<&'static dyn MonsterSystemModule> {
+    let module = crate::system_registry::registry().require(expected)?;
     let system: Option<String> =
         sqlx::query_scalar("SELECT system_code FROM libraries WHERE id = ? AND deleted_at IS NULL")
             .bind(id)
             .fetch_optional(pool)
             .await?;
     match system.as_deref() {
-        Some(actual) if actual == expected => Ok(()),
+        Some(actual) if actual == expected => Ok(module),
         Some(_) => Err(AppError::new(
             "MONSTER_SYSTEM_MISMATCH",
             "O sistema da ficha precisa corresponder ao sistema da biblioteca.",
@@ -696,17 +703,6 @@ async fn ensure_library_system(pool: &SqlitePool, id: &str, expected: &str) -> A
         None => Err(AppError::new(
             "LIBRARY_NOT_FOUND",
             "A biblioteca não foi encontrada ou está na lixeira.",
-        )),
-    }
-}
-
-fn schema_key(system_code: &str) -> AppResult<&'static str> {
-    match system_code {
-        "add2e" => Ok("add2e.monster"),
-        "shadowlords3e" => Ok("shadowlords3e.monster"),
-        _ => Err(AppError::new(
-            "MONSTER_SYSTEM_INVALID",
-            "O sistema da ficha nÃ£o Ã© reconhecido.",
         )),
     }
 }
@@ -964,7 +960,7 @@ mod tests {
     use time::OffsetDateTime;
 
     use super::format_time;
-    use crate::monster_validation::validate_add2e;
+    use crate::monster_validation::validate_monster;
 
     #[test]
     fn complete_fixture_survives_json_round_trip() {
@@ -973,7 +969,7 @@ mod tests {
         let serialized = serde_json::to_string(&fixture).unwrap();
         let loaded: Value = serde_json::from_str(&serialized).unwrap();
         assert_eq!(loaded, fixture);
-        assert!(validate_add2e(&loaded).is_ok());
+        assert!(validate_monster(&loaded).is_ok());
     }
 
     #[test]
@@ -981,6 +977,6 @@ mod tests {
         let mut fixture: Value =
             serde_json::from_str(include_str!("../../fixtures/add2e/valid-monster.json")).unwrap();
         fixture["updatedAt"] = serde_json::json!(format_time(OffsetDateTime::now_utc()).unwrap());
-        assert!(validate_add2e(&fixture).is_ok());
+        assert!(validate_monster(&fixture).is_ok());
     }
 }

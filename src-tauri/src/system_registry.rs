@@ -3,6 +3,7 @@ include!(concat!(env!("OUT_DIR"), "/system_registry.rs"));
 #[cfg(test)]
 mod tests {
     use super::{SYSTEM_DESCRIPTORS, registry, schema};
+    use serde_json::Value;
 
     #[test]
     fn generated_registry_exposes_descriptors_and_explicit_schema_versions() {
@@ -34,5 +35,31 @@ mod tests {
                 .map(|module| module.descriptor().code),
             None
         );
+    }
+
+    #[test]
+    fn module_migrations_and_projections_are_deterministic_for_both_systems() {
+        for fixture in [
+            include_str!("../../fixtures/add2e/valid-monster.json"),
+            include_str!("../../fixtures/shadowlords3e/valid-monster.json"),
+        ] {
+            let document: Value = serde_json::from_str(fixture).unwrap();
+            let code = document["systemCode"].as_str().unwrap();
+            let version = document["schemaVersion"].as_u64().unwrap() as u32;
+            let module = registry().require(code).unwrap();
+            let migrated = registry()
+                .migrate_document(code, document.clone(), version)
+                .unwrap();
+            assert_eq!(migrated, document);
+            let first = module.project(&migrated).unwrap();
+            let second = module.project(&migrated).unwrap();
+            assert_eq!(first, second);
+            assert!(
+                first
+                    .facets
+                    .iter()
+                    .all(|facet| !facet.key.is_empty() && !facet.value.is_empty())
+            );
+        }
     }
 }
