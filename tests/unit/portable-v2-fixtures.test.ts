@@ -48,6 +48,18 @@ const testRegistry = new SystemRegistry([
   { descriptor, load: async () => fixtureModule } as RegisteredSystem,
 ]);
 
+function registryWithPortableCapabilities(readFormatVersions: number[], writeFormatVersion: number): SystemRegistry {
+  const capabilityDescriptor: SystemDescriptor = {
+    ...descriptor,
+    portable: { ...descriptor.portable, readFormatVersions, writeFormatVersion },
+  };
+  const capabilityModule = { ...fixtureModule, descriptor: capabilityDescriptor } as RpgSystemModule;
+  return new SystemRegistry([
+    ...registeredSystems,
+    { descriptor: capabilityDescriptor, load: async () => capabilityModule } as RegisteredSystem,
+  ]);
+}
+
 async function fixtureFile(relativePath: string): Promise<File> {
   const bytes = await readFile(fileURLToPath(new URL(`../../fixtures/portable-v2/${relativePath}`, import.meta.url)));
   return new File([bytes.buffer as ArrayBuffer], relativePath.split('/').at(-1) ?? 'package.zip', { type: 'application/zip' });
@@ -166,5 +178,26 @@ describe('fixtures normativas Portable BMD v2', () => {
         .rejects.toThrow('migração não produziu o schema corrente');
     }
     mutableMigrationModule.migrateDocument = originalMigration;
+  });
+
+  it('authorizes export by writeFormatVersion independently of read versions', async () => {
+    const source = {
+      id: 'source-id', libraryId: 'source-library', systemCode: 'fixture_system', schemaKey: descriptor.monster.schemaKey,
+      schemaVersion: 1, name: 'Capability creature', status: 'active', image: null, contentHash: '0'.repeat(64),
+      createdAt: '2026-12-04T00:00:00.000Z', updatedAt: '2026-12-04T00:00:00.000Z', rating: 7, notes: 'capability test', tags: ['alpha'],
+    };
+
+    const readsV1AndV2WritesV1 = registryWithPortableCapabilities([1, 2], 1);
+    await expect(buildMonsterPackageFromRecord({ document: source, imageDataUrl: null } as never, readsV1AndV2WritesV1))
+      .rejects.toThrow('writeFormatVersion=1');
+
+    const readsOnlyV1WritesV2 = registryWithPortableCapabilities([1], 2);
+    const bytes = await buildMonsterPackageFromRecord({ document: source, imageDataUrl: null } as never, readsOnlyV1WritesV2);
+    const manifest = JSON.parse(new TextDecoder().decode(unzipSync(bytes)['manifest.json'])) as { formatVersion: number };
+    expect(manifest.formatVersion).toBe(2);
+
+    const unsupportedWriter = registryWithPortableCapabilities([1, 2], 3);
+    await expect(buildMonsterPackageFromRecord({ document: source, imageDataUrl: null } as never, unsupportedWriter))
+      .rejects.toThrow('writeFormatVersion=3');
   });
 });

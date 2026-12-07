@@ -37,6 +37,12 @@ function slug(value: string): string {
   return value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'monstro';
 }
 
+function assertCanWritePortableV2(module: Awaited<ReturnType<SystemRegistry['load']>>): void {
+  if (module.descriptor.portable.writeFormatVersion !== 2) {
+    throw new Error(`PACKAGE_FORMAT_UNSUPPORTED: exporter only writes v2, but the system declares writeFormatVersion=${module.descriptor.portable.writeFormatVersion}.`);
+  }
+}
+
 async function sha256(bytes: Uint8Array): Promise<string> {
   const digest = await crypto.subtle.digest('SHA-256', new Uint8Array(bytes).buffer);
   return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, '0')).join('');
@@ -63,7 +69,6 @@ async function packageBytes(kind: 'library' | 'monster', systemCode: Library['sy
 
 async function portableMonsterFiles(records: MonsterRecord[], packageKind: 'library' | 'monster', module: Awaited<ReturnType<SystemRegistry['load']>>, onProgress?: ProgressCallback): Promise<FileEntry[]> {
   const entries: FileEntry[] = [];
-  if (!module.descriptor.portable.readFormatVersions.includes(2)) throw new Error('PACKAGE_FORMAT_UNSUPPORTED: sistema nÃ£o lÃª v2.');
   for (const [index, record] of records.entries()) {
     onProgress?.({ completed: index, total: records.length, currentMonsterName: record.document.name, message: 'Preparando ficha' });
     if (record.document.image && !record.imageDataUrl) throw new Error(`A imagem de “${record.document.name}” não pôde ser lida para exportação.`);
@@ -113,6 +118,7 @@ async function portableMonsterFiles(records: MonsterRecord[], packageKind: 'libr
 export async function buildMonsterPackageFromRecord(record: MonsterRecord, registryOverride?: SystemRegistry, onProgress?: ProgressCallback): Promise<Uint8Array> {
   if (record.document.status === 'trashed') throw new Error('PACKAGE_STATUS_NOT_EXPORTABLE');
   const module = await (registryOverride ?? registry).load(record.document.systemCode);
+  assertCanWritePortableV2(module);
   const entries = await portableMonsterFiles([record], 'monster', module, onProgress);
   return packageBytes('monster', record.document.systemCode, module.descriptor.monster.schemaKey, module.descriptor.monster.currentSchemaVersion, module.descriptor.moduleVersion, entries, [record], 0, onProgress);
 }
@@ -122,6 +128,8 @@ export async function buildMonsterPackage(monsterId: string, onProgress?: Progre
 }
 
 export async function buildLibraryPackage(library: Library, onProgress?: ProgressCallback): Promise<Uint8Array> {
+  const module = await registry.load(library.systemCode);
+  assertCanWritePortableV2(module);
   const [active, archived] = await Promise.all([listMonsters(library.id, 'active'), listMonsters(library.id, 'archived')]);
   const sortName = (name: string) => name.trim().normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLocaleLowerCase('en-US').replace(/\s+/g, ' ');
   const summaries = [...active, ...archived].sort((a, b) => {
@@ -134,7 +142,6 @@ export async function buildLibraryPackage(library: Library, onProgress?: Progres
     records.push(await getMonster(summary.id));
   }
   const entries: FileEntry[] = [];
-  const module = await registry.load(library.systemCode);
   const imageRef: PortableImageRef | null = null;
   const portableLibrary: Record<string, unknown> = { format: 'biblioteca-de-monstros-digital.library', formatVersion: 2, kind: 'library', systemCode: module.descriptor.code, schemaKey: module.descriptor.monster.schemaKey, schemaVersion: module.descriptor.monster.currentSchemaVersion, library: { name: library.name, image: imageRef, monsters: records.map((_, index) => `monsters/${String(index + 1).padStart(6, '0')}.monster.json`) } };
   if (library.imageDataUrl) {
@@ -185,7 +192,7 @@ export async function exportLibrary(libraryId: string, onProgress?: ProgressCall
 
 export async function exportMonster(monsterId: string, onProgress?: ProgressCallback): Promise<string | null> {
   const record = await getMonster(monsterId);
-  const bytes = await buildMonsterPackage(monsterId, onProgress);
+  const bytes = await buildMonsterPackageFromRecord(record, registry, onProgress);
   const filename = await downloadPackage(bytes, `${slug(record.document.name)}.monster.zip`);
   if (filename) onProgress?.({ completed: 1, total: 1, currentMonsterName: null, message: 'Exportação concluída' });
   return filename;
