@@ -1,4 +1,7 @@
-use std::{path::PathBuf, time::Duration};
+use std::{
+    path::{Path, PathBuf},
+    time::Duration,
+};
 
 use sqlx::{
     AssertSqlSafe, SqlitePool,
@@ -62,6 +65,12 @@ impl AppState {
         ];
         for directory in &directories {
             std::fs::create_dir_all(directory)?;
+        }
+        if let Err(error) = cleanup_pending_migration_snapshots(&database_dir) {
+            log::warn!(
+                "N\u{00e3}o foi poss\u{00ed}vel limpar snapshots tempor\u{00e1}rios de migra\u{00e7}\u{00e3}o: {}",
+                error.kind()
+            );
         }
 
         let database_path = database_dir.join("library.db");
@@ -144,6 +153,42 @@ impl AppState {
         crate::monster_projection::ensure_ready(&pool).await?;
         libraries::run_startup_maintenance(&pool, &self.app_data_dir).await
     }
+}
+
+fn is_pending_migration_snapshot_name(name: &str) -> bool {
+    let Some(name) = name
+        .strip_prefix(".library.db.backup-before-migration-v")
+        .and_then(|name| name.strip_suffix(".pending"))
+    else {
+        return false;
+    };
+    let Some((from_version, remainder)) = name.split_once("-to-v") else {
+        return false;
+    };
+    let Some((to_version, id)) = remainder.split_once('-') else {
+        return false;
+    };
+    !from_version.is_empty()
+        && from_version.bytes().all(|byte| byte.is_ascii_digit())
+        && !to_version.is_empty()
+        && to_version.bytes().all(|byte| byte.is_ascii_digit())
+        && uuid::Uuid::parse_str(id).is_ok_and(|uuid| uuid.to_string() == id)
+}
+
+fn cleanup_pending_migration_snapshots(database_dir: &Path) -> std::io::Result<()> {
+    if !database_dir.exists() {
+        return Ok(());
+    }
+    for entry in std::fs::read_dir(database_dir)? {
+        let entry = entry?;
+        if !is_pending_migration_snapshot_name(&entry.file_name().to_string_lossy())
+            || !entry.file_type()?.is_dir()
+        {
+            continue;
+        }
+        std::fs::remove_dir_all(entry.path())?;
+    }
+    Ok(())
 }
 
 pub async fn sync_system_catalog(pool: &SqlitePool, registry: &SystemRegistry) -> AppResult<()> {
@@ -283,6 +328,67 @@ mod tests {
             )
             .await
             .unwrap()
+    }
+
+    #[test]
+    fn startup_cleanup_removes_only_exact_orphaned_migration_snapshots() {
+        let root =
+            std::env::temp_dir().join(format!("bmd-pending-cleanup-{}", uuid::Uuid::new_v4()));
+        let database_dir = root.join("data");
+        std::fs::create_dir_all(&database_dir).unwrap();
+        let orphan = database_dir.join(format!(
+            ".library.db.backup-before-migration-v1-to-v2-{}.pending",
+            uuid::Uuid::new_v4()
+        ));
+        std::fs::create_dir_all(orphan.join("images")).unwrap();
+        std::fs::write(orphan.join("images/main.webp"), b"partial").unwrap();
+
+        let published = database_dir.join(format!(
+            "library.db.backup-before-migration-v1-to-v2-{}",
+            uuid::Uuid::new_v4()
+        ));
+        std::fs::create_dir_all(published.join("images")).unwrap();
+        std::fs::write(published.join("images/main.webp"), b"published").unwrap();
+        let active_database = database_dir.join("library.db");
+        std::fs::write(&active_database, b"active database").unwrap();
+        let malformed =
+            database_dir.join(".library.db.backup-before-migration-v1-to-v2-not-a-uuid.pending");
+        std::fs::create_dir(&malformed).unwrap();
+        let simple_uuid = database_dir.join(
+            ".library.db.backup-before-migration-v1-to-v2-aaaaaaaaaaaa4aaa8aaaaaaaaaaaaaaa.pending",
+        );
+        std::fs::create_dir(&simple_uuid).unwrap();
+        let uppercase_uuid = database_dir.join(
+            ".library.db.backup-before-migration-v1-to-v2-AAAAAAAA-AAAA-4AAA-8AAA-AAAAAAAAAAAA.pending",
+        );
+        std::fs::create_dir(&uppercase_uuid).unwrap();
+        let regular_file = database_dir.join(
+            ".library.db.backup-before-migration-v1-to-v2-bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb.pending",
+        );
+        std::fs::write(&regular_file, b"not a directory").unwrap();
+
+        super::cleanup_pending_migration_snapshots(&database_dir).unwrap();
+
+        assert!(
+            !orphan.exists(),
+            "exact pending snapshot directories are removed"
+        );
+        assert_eq!(
+            std::fs::read(published.join("images/main.webp")).unwrap(),
+            b"published"
+        );
+        assert_eq!(std::fs::read(active_database).unwrap(), b"active database");
+        assert!(malformed.exists(), "non-matching names are preserved");
+        assert!(
+            simple_uuid.exists(),
+            "non-canonical simple UUIDs are preserved"
+        );
+        assert!(uppercase_uuid.exists(), "uppercase UUIDs are preserved");
+        assert!(
+            regular_file.is_file(),
+            "a canonical name that is a file is preserved"
+        );
+        std::fs::remove_dir_all(root).unwrap();
     }
 
     async fn insert_legacy_monster(pool: &SqlitePool, system_code: &str) {

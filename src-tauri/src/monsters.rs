@@ -7,6 +7,7 @@ use std::{
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
 use sqlx::{AssertSqlSafe, FromRow, QueryBuilder, Sqlite, SqlitePool};
 use time::{Duration, OffsetDateTime, format_description::well_known::Rfc3339};
 use unicode_normalization::{UnicodeNormalization, char::is_combining_mark};
@@ -940,26 +941,177 @@ async fn backup_before_document_schema_migration(
     app_data_dir: &Path,
     from_version: u32,
     to_version: u32,
-) -> AppResult<()> {
+) -> AppResult<PathBuf> {
     let database_dir = app_data_dir.join("data");
     let database_path = database_dir.join("library.db");
-    // Retain each full-state snapshot. Unique versioned names never overwrite a prior backup
-    // and later migrations capture the database as it exists immediately before that change.
-    let backup_path = database_dir.join(format!(
-        "library.db.backup-before-migration-v{from_version}-to-v{to_version}-{}.sqlite",
+    fs::create_dir_all(&database_dir)?;
+    let snapshot_name = format!(
+        "library.db.backup-before-migration-v{from_version}-to-v{to_version}-{}",
         Uuid::new_v4()
-    ));
-    let escaped_path = backup_path.to_string_lossy().replace('\'', "''");
-    sqlx::query(AssertSqlSafe(format!("VACUUM INTO '{escaped_path}'")))
-        .execute(pool)
-        .await?;
-    if !database_path.exists() || !backup_path.exists() {
+    );
+    let staging_path = database_dir.join(format!(".{snapshot_name}.pending"));
+    let snapshot_path = database_dir.join(snapshot_name);
+    fs::create_dir(&staging_path)?;
+
+    let result = async {
+        let backup_database_path = staging_path.join("library.db.sqlite");
+        let escaped_path = backup_database_path.to_string_lossy().replace('\'', "''");
+        sqlx::query(AssertSqlSafe(format!("VACUUM INTO '{escaped_path}'")))
+            .execute(pool)
+            .await?;
+        if !database_path.exists() || !backup_database_path.exists() {
+            return Err(AppError::internal(
+                "DB_MIGRATION_BACKUP_FAILED",
+                "O backup anterior à atualização do schema não foi criado.",
+            ));
+        }
+
+        let source_images = app_data_dir.join("images");
+        let snapshot_images = staging_path.join("images");
+        copy_snapshot_tree(&source_images, &snapshot_images)?;
+        verify_snapshot_images(&backup_database_path, &staging_path).await?;
+        Ok(())
+    }
+    .await;
+
+    if let Err(error) = result {
+        if let Err(cleanup_error) = fs::remove_dir_all(&staging_path) {
+            if cleanup_error.kind() != std::io::ErrorKind::NotFound {
+                log::error!(
+                    "Falha ao remover snapshot incompleto de migração ({}): {}",
+                    staging_path.display(),
+                    cleanup_error.kind()
+                );
+            }
+        }
+        return Err(error);
+    }
+
+    // Publish the database and its matching image tree as one recoverable directory.
+    if let Err(error) = fs::rename(&staging_path, &snapshot_path) {
+        if let Err(cleanup_error) = fs::remove_dir_all(&staging_path) {
+            if cleanup_error.kind() != std::io::ErrorKind::NotFound {
+                log::error!(
+                    "Falha ao remover snapshot não publicado de migração ({}): {}",
+                    staging_path.display(),
+                    cleanup_error.kind()
+                );
+            }
+        }
+        return Err(error.into());
+    }
+    Ok(snapshot_path)
+}
+
+fn copy_snapshot_tree(source: &Path, destination: &Path) -> AppResult<()> {
+    fs::create_dir_all(destination)?;
+    if !source.exists() {
+        return Ok(());
+    }
+    let metadata = fs::symlink_metadata(source)?;
+    if metadata.file_type().is_symlink() || !metadata.is_dir() {
         return Err(AppError::internal(
             "DB_MIGRATION_BACKUP_FAILED",
-            "O backup anterior à atualização do schema não foi criado.",
+            "A pasta de imagens não pode ser incluída no backup do schema.",
         ));
     }
+
+    for entry in fs::read_dir(source)? {
+        let entry = entry?;
+        let file_type = entry.file_type()?;
+        if file_type.is_symlink() {
+            return Err(AppError::internal(
+                "DB_MIGRATION_BACKUP_FAILED",
+                "O backup de imagens não aceita links simbólicos.",
+            ));
+        }
+        let source_path = entry.path();
+        let destination_path = destination.join(entry.file_name());
+        if file_type.is_dir() {
+            copy_snapshot_tree(&source_path, &destination_path)?;
+        } else if file_type.is_file() {
+            // Images are replaced by renaming directories, not modified in place. Hard links
+            // keep a point-in-time copy without duplicating large image files on the same volume.
+            if fs::hard_link(&source_path, &destination_path).is_err() {
+                let mut source_file = fs::File::open(&source_path)?;
+                let mut destination_file = fs::OpenOptions::new()
+                    .write(true)
+                    .create_new(true)
+                    .open(&destination_path)?;
+                std::io::copy(&mut source_file, &mut destination_file)?;
+                destination_file.sync_all()?;
+            }
+        } else {
+            return Err(AppError::internal(
+                "DB_MIGRATION_BACKUP_FAILED",
+                "O backup de imagens encontrou um tipo de arquivo não suportado.",
+            ));
+        }
+    }
     Ok(())
+}
+
+async fn verify_snapshot_images(database_path: &Path, snapshot_root: &Path) -> AppResult<()> {
+    let backup_pool = sqlx::sqlite::SqlitePoolOptions::new()
+        .max_connections(1)
+        .connect_with(
+            sqlx::sqlite::SqliteConnectOptions::new()
+                .filename(database_path)
+                .read_only(true)
+                .foreign_keys(true),
+        )
+        .await?;
+    let result = async {
+        let image_refs = sqlx::query_as::<_, (String, String)>(
+            "SELECT image_path, image_hash FROM libraries WHERE image_path IS NOT NULL \
+             UNION ALL SELECT image_path, image_hash FROM monsters WHERE image_path IS NOT NULL",
+        )
+        .fetch_all(&backup_pool)
+        .await?;
+        let thumbnail_refs = sqlx::query_scalar::<_, String>(
+            "SELECT thumbnail_path FROM monsters WHERE thumbnail_path IS NOT NULL",
+        )
+        .fetch_all(&backup_pool)
+        .await?;
+
+        for (relative_path, expected_hash) in image_refs {
+            let path = safe_app_path(snapshot_root, &relative_path).ok_or_else(|| {
+                AppError::internal(
+                    "DB_MIGRATION_BACKUP_FAILED",
+                    "O banco contém um caminho de imagem inseguro para o backup.",
+                )
+            })?;
+            let bytes = fs::read(path)?;
+            let actual_hash = Sha256::digest(bytes)
+                .iter()
+                .map(|byte| format!("{byte:02x}"))
+                .collect::<String>();
+            if actual_hash != expected_hash {
+                return Err(AppError::internal(
+                    "DB_MIGRATION_BACKUP_FAILED",
+                    "A imagem do snapshot não corresponde ao hash registrado no banco.",
+                ));
+            }
+        }
+        for relative_path in thumbnail_refs {
+            let path = safe_app_path(snapshot_root, &relative_path).ok_or_else(|| {
+                AppError::internal(
+                    "DB_MIGRATION_BACKUP_FAILED",
+                    "O banco contém um caminho de miniatura inseguro para o backup.",
+                )
+            })?;
+            if !path.is_file() {
+                return Err(AppError::internal(
+                    "DB_MIGRATION_BACKUP_FAILED",
+                    "Uma miniatura do snapshot não foi encontrada.",
+                ));
+            }
+        }
+        Ok(())
+    }
+    .await;
+    backup_pool.close().await;
+    result
 }
 
 #[tauri::command]
@@ -1017,6 +1169,14 @@ pub async fn monster_move_to_trash(
     id: String,
     expected_row_version: i64,
 ) -> AppResult<()> {
+    move_monster_to_trash(&state, id, expected_row_version).await
+}
+
+async fn move_monster_to_trash(
+    state: &AppState,
+    id: String,
+    expected_row_version: i64,
+) -> AppResult<()> {
     let pool = state.writable_pool().await?;
     let row = fetch_monster(&pool, &id, true).await?;
     if row.row_version != expected_row_version || row.status == "trashed" {
@@ -1054,6 +1214,10 @@ pub async fn monster_move_to_trash(
 
 #[tauri::command]
 pub async fn monster_restore(state: tauri::State<'_, AppState>, id: String) -> AppResult<()> {
+    restore_monster(&state, id).await
+}
+
+async fn restore_monster(state: &AppState, id: String) -> AppResult<()> {
     let pool = state.writable_pool().await?;
     let row = fetch_monster(&pool, &id, true).await?;
     if row.status != "trashed" {
@@ -1435,8 +1599,10 @@ fn not_found() -> AppError {
 
 #[cfg(test)]
 mod tests {
-    use std::path::Path;
+    use std::{io::Cursor, path::Path};
 
+    use base64::{Engine as _, engine::general_purpose::STANDARD};
+    use image::{DynamicImage, ImageFormat};
     use serde_json::Value;
     use sqlx::{
         SqlitePool,
@@ -1483,12 +1649,28 @@ mod tests {
             .collect()
     }
 
+    fn image_data_url() -> String {
+        let mut png = Cursor::new(Vec::new());
+        DynamicImage::new_rgba8(24, 16)
+            .write_to(&mut png, ImageFormat::Png)
+            .unwrap();
+        format!(
+            "data:image/png;base64,{}",
+            STANDARD.encode(png.into_inner())
+        )
+    }
+
     async fn restored_documents(path: &Path) -> Vec<(String, String)> {
+        let database_path = if path.is_dir() {
+            path.join("library.db.sqlite")
+        } else {
+            path.to_owned()
+        };
         let backup = SqlitePoolOptions::new()
             .max_connections(1)
             .connect_with(
                 SqliteConnectOptions::new()
-                    .filename(path)
+                    .filename(&database_path)
                     .read_only(true)
                     .foreign_keys(true),
             )
@@ -1502,6 +1684,10 @@ mod tests {
         .unwrap();
         backup.close().await;
         documents
+    }
+
+    fn snapshot_image_path(snapshot: &Path, relative_path: &str) -> std::path::PathBuf {
+        snapshot.join(relative_path)
     }
 
     #[tokio::test]
@@ -1547,13 +1733,17 @@ mod tests {
             &state,
             library_id.to_owned(),
             serde_json::json!({"systemCode":"fixture_system", "schemaKey":"fixture_system.monster", "schemaVersion":1, "name":"Criatura de Teste", "rating":7, "notes":"texto", "tags":["alpha"]}),
-            None,
+            Some(image_data_url()),
         )
         .await
         .unwrap();
         assert_eq!(created.document["schemaVersion"], 2);
         assert_eq!(created.document["migrationMarker"], "migrated-v1-to-v2");
         assert!(created.document.get("profiles").is_none());
+        let image_relative_path = created.document["image"]["path"].as_str().unwrap();
+        let thumbnail_relative_path = image_relative_path.replace("main.webp", "thumb.webp");
+        let original_main_image = std::fs::read(data_dir.0.join(image_relative_path)).unwrap();
+        let original_thumbnail = std::fs::read(data_dir.0.join(&thumbnail_relative_path)).unwrap();
         let before_rejected_create: i64 =
             sqlx::query_scalar("SELECT COUNT(*) FROM monsters WHERE library_id = ?")
                 .bind(library_id)
@@ -1658,6 +1848,41 @@ mod tests {
                 .await
                 .unwrap()
         );
+        let archived_legacy = super::set_monster_archived(
+            &state,
+            created.document["id"].as_str().unwrap().to_owned(),
+            true,
+            1,
+        )
+        .await
+        .unwrap();
+        assert_eq!(archived_legacy.document["schemaVersion"], 1);
+        let active_legacy = super::set_monster_archived(
+            &state,
+            created.document["id"].as_str().unwrap().to_owned(),
+            false,
+            archived_legacy.document["rowVersion"].as_i64().unwrap(),
+        )
+        .await
+        .unwrap();
+        assert_eq!(active_legacy.document["schemaVersion"], 1);
+        super::move_monster_to_trash(
+            &state,
+            created.document["id"].as_str().unwrap().to_owned(),
+            active_legacy.document["rowVersion"].as_i64().unwrap(),
+        )
+        .await
+        .unwrap();
+        super::restore_monster(&state, created.document["id"].as_str().unwrap().to_owned())
+            .await
+            .unwrap();
+        let restored_legacy =
+            super::get_by_id(&pool, &data_dir.0, created.document["id"].as_str().unwrap())
+                .await
+                .unwrap();
+        assert_eq!(restored_legacy.document["status"], "active");
+        assert_eq!(restored_legacy.document["schemaVersion"], 1);
+        let migration_row_version = restored_legacy.document["rowVersion"].as_i64().unwrap();
         let (preserved_json, preserved_version): (String, i64) =
             sqlx::query_as("SELECT document_json, schema_version FROM monsters WHERE id = ?")
                 .bind(created.document["id"].as_str().unwrap())
@@ -1668,6 +1893,32 @@ mod tests {
         assert_eq!(preserved_version, 1);
         assert_eq!(preserved["schemaVersion"], 1);
         assert!(preserved.get("migrationMarker").is_none());
+        std::fs::write(data_dir.0.join(image_relative_path), b"tampered image").unwrap();
+        let mut image_backup_failure_edit = preserved.clone();
+        image_backup_failure_edit["notes"] = serde_json::json!("backup hash mismatch");
+        let image_backup_failure = super::update_monster(
+            &state,
+            created.document["id"].as_str().unwrap().to_owned(),
+            image_backup_failure_edit,
+            None,
+            false,
+            migration_row_version,
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(image_backup_failure.code, "DB_MIGRATION_BACKUP_FAILED");
+        assert!(versioned_migration_backups(&data_dir.0).is_empty());
+        std::fs::write(data_dir.0.join(image_relative_path), &original_main_image).unwrap();
+        let persisted_version: i64 =
+            sqlx::query_scalar("SELECT schema_version FROM monsters WHERE id = ?")
+                .bind(created.document["id"].as_str().unwrap())
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        assert_eq!(
+            persisted_version, 1,
+            "failed snapshot must not migrate SQL data"
+        );
         let expected_before_first_migration: Vec<(String, String)> =
             sqlx::query_as("SELECT id, document_json FROM monsters ORDER BY id")
                 .fetch_all(&pool)
@@ -1684,7 +1935,7 @@ mod tests {
                 rejected_edit,
                 None,
                 false,
-                1
+                migration_row_version
             )
             .await
             .is_err()
@@ -1727,13 +1978,15 @@ mod tests {
             created.document["id"].as_str().unwrap().to_owned(),
             explicit_edit,
             None,
-            false,
-            1,
+            true,
+            migration_row_version,
         )
         .await
         .unwrap();
         assert_eq!(migrated.document["schemaVersion"], 2);
         assert_eq!(migrated.document["migrationMarker"], "migrated-v1-to-v2");
+        assert!(migrated.document["image"].is_null());
+        assert!(!data_dir.0.join(image_relative_path).exists());
         let sql_header: i64 =
             sqlx::query_scalar("SELECT schema_version FROM monsters WHERE id = ?")
                 .bind(created.document["id"].as_str().unwrap())
@@ -1751,6 +2004,39 @@ mod tests {
                 restored_documents(backup).await,
                 expected_before_first_migration,
                 "each versioned snapshot must restore every document from its own pre-migration state"
+            );
+            assert_eq!(
+                std::fs::read(snapshot_image_path(backup, image_relative_path)).unwrap(),
+                original_main_image,
+                "database snapshots must retain image bytes removed by a migration update"
+            );
+            assert_eq!(
+                std::fs::read(snapshot_image_path(backup, &thumbnail_relative_path)).unwrap(),
+                original_thumbnail,
+                "database snapshots must retain thumbnail bytes removed by a migration update"
+            );
+            // Exercise the documented recovery step: restore the retained assets beside
+            // the restored database, where its document paths resolve again.
+            let restored_main_path = data_dir.0.join(image_relative_path);
+            let restored_thumbnail_path = data_dir.0.join(&thumbnail_relative_path);
+            std::fs::create_dir_all(restored_main_path.parent().unwrap()).unwrap();
+            std::fs::copy(
+                snapshot_image_path(backup, image_relative_path),
+                &restored_main_path,
+            )
+            .unwrap();
+            std::fs::copy(
+                snapshot_image_path(backup, &thumbnail_relative_path),
+                &restored_thumbnail_path,
+            )
+            .unwrap();
+            assert_eq!(
+                std::fs::read(restored_main_path).unwrap(),
+                original_main_image
+            );
+            assert_eq!(
+                std::fs::read(restored_thumbnail_path).unwrap(),
+                original_thumbnail
             );
         }
         assert_eq!(
@@ -1828,7 +2114,7 @@ mod tests {
             changed,
             None,
             false,
-            2,
+            migrated.document["rowVersion"].as_i64().unwrap(),
         )
         .await
         .unwrap();
@@ -1846,7 +2132,7 @@ mod tests {
             &state,
             updated.document["id"].as_str().unwrap().to_owned(),
             true,
-            3,
+            updated.document["rowVersion"].as_i64().unwrap(),
         )
         .await
         .unwrap();

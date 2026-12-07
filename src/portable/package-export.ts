@@ -70,9 +70,26 @@ async function portableMonsterFiles(records: MonsterRecord[], packageKind: 'libr
     const image = record.imageDataUrl ? parseDataUrl(record.imageDataUrl) : null;
     const number = String(index + 1).padStart(6, '0');
     const imagePath = image ? (packageKind === 'monster' ? 'images/monster/main.webp' : `images/monsters/${number}.webp`) : 'images/monster/main.webp';
+    const source = record.document;
+    const supportedVersions = module.descriptor.monster.supportedSchemaVersions;
+    if (source.systemCode !== module.descriptor.code
+      || source.schemaKey !== module.descriptor.monster.schemaKey
+      || !Number.isInteger(source.schemaVersion)
+      || !supportedVersions.includes(source.schemaVersion)) {
+      throw new Error(`PACKAGE_EXPORT_FAILED: cabeçalho de origem incompatível ou schema não suportado para ${source.name}.`);
+    }
     const validation = module.validateDocument(record.document);
     if (!validation.valid) throw new Error(`PACKAGE_EXPORT_FAILED: ${record.document.name} ${validation.issues.map((issue) => issue.path).join(',')}`);
-    const document = record.document.schemaVersion === module.descriptor.monster.currentSchemaVersion ? record.document : module.migrateDocument(record.document, record.document.schemaVersion);
+    const document = source.schemaVersion === module.descriptor.monster.currentSchemaVersion ? source : module.migrateDocument(source, source.schemaVersion);
+    if (document.systemCode !== source.systemCode
+      || document.schemaKey !== source.schemaKey
+      || document.systemCode !== module.descriptor.code
+      || document.schemaKey !== module.descriptor.monster.schemaKey
+      || document.schemaVersion !== module.descriptor.monster.currentSchemaVersion) {
+      throw new Error(`PACKAGE_EXPORT_FAILED: migração não produziu o schema corrente de ${module.descriptor.code}.`);
+    }
+    const migratedValidation = module.validateDocument(document);
+    if (!migratedValidation.valid) throw new Error(`PACKAGE_EXPORT_FAILED: migração de ${document.name} produziu dados inválidos ${migratedValidation.issues.map((issue) => issue.path).join(',')}`);
     const envelope = module.portable.exportMonster(document as never, imagePath) as { monster?: { image?: PortableImageRef | null } };
     if (!validatePortableV2Monster(envelope)) throw new Error(`PACKAGE_EXPORT_VALIDATION_FAILED: codec ${module.descriptor.code} produziu envelope v2 invÃ¡lido.`);
     const codecValidation = module.portable.validatePortable(envelope, 2);
