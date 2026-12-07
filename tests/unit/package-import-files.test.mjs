@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { createLibrary, listLibraries } from '../../src/infrastructure/libraries.ts';
-import { listMonsters } from '../../src/infrastructure/monsters.ts';
+import { getMonster, listMonsters } from '../../src/infrastructure/monsters.ts';
 import { cancelPortableImport, executePortableImport, executePortableImportBatch, inspectPortableFile } from '../../src/portable/package-import.ts';
 import { buildLibraryPackage, buildMonsterPackage } from '../../src/portable/package-export.ts';
 
@@ -10,6 +10,16 @@ const examples = path.resolve('docs/examples/import-export');
 function exampleFile(name) {
   const bytes = readFileSync(path.join(examples, name));
   return new File([new Uint8Array(bytes)], name, { type: 'application/zip' });
+}
+
+function semanticValue(value) {
+  if (Array.isArray(value)) return value.map(semanticValue);
+  if (value && typeof value === 'object') {
+    return Object.fromEntries(Object.entries(value)
+      .filter(([key]) => !['id', 'libraryId', 'createdAt', 'updatedAt', 'contentHash', 'rowVersion'].includes(key))
+      .map(([key, item]) => [key, semanticValue(item)]));
+  }
+  return value;
 }
 
 describe('importação dos pacotes de exemplo', () => {
@@ -31,6 +41,47 @@ describe('importação dos pacotes de exemplo', () => {
     ]);
   });
 
+  it.each([
+    ['add2e', 'add2e-library-reference.zip', 'add2e-monster-reference.zip'],
+    ['shadowlords3e', 'shadowlords3e-library-reference.zip', 'shadowlords3e-monster-reference.zip'],
+  ])('importa os ZIPs oficiais e faz round-trip biblioteca/monstro sem perda semântica: %s', async (systemCode, libraryFile, monsterFile) => {
+    const importedLibraryPlan = await inspectPortableFile(exampleFile(libraryFile));
+    expect(importedLibraryPlan.inspection.systemCode).toBe(systemCode);
+    const importedLibraryReport = await executePortableImport({ planId: importedLibraryPlan.planId, createLibrary: true }, 'library');
+    const sourceLibrary = (await listLibraries()).find((item) => item.id === importedLibraryReport.createdLibraryId);
+    expect(sourceLibrary).toBeTruthy();
+    const sourceLibraryMonsters = await listMonsters(sourceLibrary.id, 'all');
+    expect(sourceLibraryMonsters).toHaveLength(1);
+
+    const exportedLibraryBytes = await buildLibraryPackage(sourceLibrary);
+    const roundTripLibraryPlan = await inspectPortableFile(new File([new Uint8Array(exportedLibraryBytes)], 'round-trip.library.zip', { type: 'application/zip' }));
+    expect(roundTripLibraryPlan.inspection.packageKind).toBe('library');
+    expect(roundTripLibraryPlan.inspection.systemCode).toBe(systemCode);
+    const roundTripLibraryReport = await executePortableImport({ planId: roundTripLibraryPlan.planId, createLibrary: true }, 'library');
+    const roundTripMonsters = await listMonsters(roundTripLibraryReport.createdLibraryId, 'all');
+    expect(roundTripMonsters).toHaveLength(sourceLibraryMonsters.length);
+    const sourceLibraryRecord = await getMonster(sourceLibraryMonsters[0].id);
+    const roundTripLibraryRecord = await getMonster(roundTripMonsters[0].id);
+    expect(semanticValue(roundTripLibraryRecord.document)).toEqual(semanticValue(sourceLibraryRecord.document));
+    expect(roundTripLibraryRecord.imageDataUrl).toBe(sourceLibraryRecord.imageDataUrl);
+
+    const targetLibrary = await createLibrary({ name: `Destino ${systemCode} ${crypto.randomUUID()}`, systemCode });
+    const importedMonsterPlan = await inspectPortableFile(exampleFile(monsterFile), targetLibrary.id);
+    expect(importedMonsterPlan.inspection.systemCode).toBe(systemCode);
+    const importedMonsterReport = await executePortableImport({ planId: importedMonsterPlan.planId, targetLibraryId: targetLibrary.id }, 'monster');
+    const sourceMonster = await getMonster(importedMonsterReport.importedMonsterIds[0]);
+
+    const exportedMonsterBytes = await buildMonsterPackage(sourceMonster.document.id);
+    const roundTripMonsterPlan = await inspectPortableFile(new File([new Uint8Array(exportedMonsterBytes)], 'round-trip.monster.zip', { type: 'application/zip' }));
+    expect(roundTripMonsterPlan.inspection.packageKind).toBe('monster');
+    expect(roundTripMonsterPlan.inspection.systemCode).toBe(systemCode);
+    const secondTarget = await createLibrary({ name: `Segundo destino ${systemCode} ${crypto.randomUUID()}`, systemCode });
+    const roundTripMonsterReport = await executePortableImport({ planId: roundTripMonsterPlan.planId, targetLibraryId: secondTarget.id }, 'monster');
+    const roundTripMonster = await getMonster(roundTripMonsterReport.importedMonsterIds[0]);
+    expect(semanticValue(roundTripMonster.document)).toEqual(semanticValue(sourceMonster.document));
+    expect(roundTripMonster.imageDataUrl).toBe(sourceMonster.imageDataUrl);
+  });
+
   it('importa um pacote de biblioteca e mantém disponíveis os monstros', async () => {
     const peer = await createLibrary({ name: `Outra biblioteca AD&D ${crypto.randomUUID()}`, systemCode: 'add2e' });
     const otherSystem = await createLibrary({ name: `Biblioteca Shadowlords ${crypto.randomUUID()}`, systemCode: 'shadowlords3e' });
@@ -38,7 +89,7 @@ describe('importação dos pacotes de exemplo', () => {
     expect(inspection.errors).toEqual([]);
     const report = await executePortableImport({ planId, createLibrary: true }, 'library');
     const library = (await listLibraries()).find((item) => item.id === report.createdLibraryId);
-    expect(library?.name).toBe('Biblioteca AD&D de Referência');
+    expect(library?.name).toMatch(/^Biblioteca AD&D de Referência(?: - Importado(?: \(\d+\))?)?$/);
     expect(library?.activeMonsterCount).toBe(1);
     expect(library?.totalMonsterCount).toBe(1);
     expect((await listMonsters(library.id, 'active')).map((monster) => monster.name)).toEqual(['Bugbear']);

@@ -1,31 +1,45 @@
 import { invoke, isTauri } from '@tauri-apps/api/core';
-import type { Add2EMonster } from '../generated/add2e-monster';
-import type { ShadowlordsMonster } from '../generated/shadowlords3e-monster';
-import { validateMonster } from '../domain/validation';
+import { registeredSystems } from '../generated/system-registry';
+import { SystemRegistry } from '../core/systems/registry';
+import type { CoreMonsterDocument } from '../core/systems/system-module';
+import { readFavoriteMonsterIds } from '../core/preferences/favorites';
 import { updateBrowserLibraryMonsterCounts } from './libraries';
 
-export type MonsterDocument = Add2EMonster | ShadowlordsMonster;
+export type MonsterDocument = CoreMonsterDocument;
 
 export type MonsterStatus = 'active' | 'archived' | 'trashed';
 export interface MonsterSummary {
   id: string;
   libraryId: string;
   name: string;
-  editorialCategory: string | null;
+  secondaryLabel: string | null;
+  searchText?: string[];
   status: MonsterStatus;
   imageDataUrl: string | null;
   updatedAt: string;
   createdAt: string;
   rowVersion: number;
-  terrains: string[];
-  activityPeriods: string[];
+  facets: Record<string, string[]>;
+  favorite: boolean;
 }
+export interface MonsterListQuery {
+  libraryId: string;
+  status: MonsterStatus | 'all';
+  search?: string;
+  facets?: Record<string, readonly string[]>;
+  favoriteOnly?: boolean;
+  sortDirection?: 'asc' | 'desc';
+  page?: number;
+  pageSize?: number;
+}
+export interface MonsterPage { items: MonsterSummary[]; total: number; page: number; pageSize: number }
 export interface MonsterRecord { document: MonsterDocument; imageDataUrl: string | null }
 interface StoredMonster { document: MonsterDocument; imageDataUrl: string | null; previousStatus: 'active' | 'archived' | null }
 type MonsterInput = MonsterDocument;
 
 const STORAGE_KEY = 'bmd.stage3.monsters';
 let memoryMonsters: StoredMonster[] = [];
+const registry = new SystemRegistry(registeredSystems);
 
 function readBrowserMonsters(): StoredMonster[] {
   try {
@@ -75,23 +89,66 @@ function getBrowserLibrary(id: string, fallbackSystem: string): { systemCode: st
   return { systemCode: fallbackSystem, deletedAt: null };
 }
 
-function summary(item: StoredMonster): MonsterSummary {
+async function summary(item: StoredMonster): Promise<MonsterSummary> {
+  const module = await registry.load(item.document.systemCode);
+  const projection = module.project(item.document);
   return {
-    id: item.document.id, libraryId: item.document.libraryId, name: item.document.name,
-    editorialCategory: item.document.systemCode === 'add2e'
-      ? item.document.editorialCategory
-      : item.document.descriptors.join(', ') || null,
+    id: item.document.id,
+    libraryId: item.document.libraryId,
+    name: item.document.name,
+    secondaryLabel: projection.secondaryLabel,
+    searchText: projection.searchText,
     status: item.document.status,
-    imageDataUrl: item.imageDataUrl, updatedAt: item.document.updatedAt, createdAt: item.document.createdAt,
+    imageDataUrl: item.imageDataUrl,
+    updatedAt: item.document.updatedAt,
+    createdAt: item.document.createdAt,
     rowVersion: item.document.rowVersion ?? 1,
-    terrains: item.document.profiles.flatMap((profile) => profile.terrains.map((entry) => entry.code)),
-    activityPeriods: item.document.profiles.flatMap((profile) => profile.activityPeriods.map((entry) => entry.code)),
+    facets: Object.fromEntries(module.facets.map(({ key }) => [key, projection.facets.filter((facet) => facet.key === key).map((facet) => facet.value)])),
+    favorite: readFavoriteIds().includes(item.document.id),
   };
 }
 
+function readFavoriteIds(): string[] {
+  return readFavoriteMonsterIds();
+}
+
+function normalizeSearch(value: string): string {
+  return value.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().trim().split(/\s+/u).filter(Boolean).join(' ');
+}
+
+function compareName(left: MonsterSummary, right: MonsterSummary, direction: 'asc' | 'desc'): number {
+  const a = normalizeSearch(left.name);
+  const b = normalizeSearch(right.name);
+  const byName = a.localeCompare(b, 'pt-BR') * (direction === 'asc' ? 1 : -1);
+  return byName || left.createdAt.localeCompare(right.createdAt) || left.id.localeCompare(right.id);
+}
+
+export async function queryMonsters(input: MonsterListQuery): Promise<MonsterPage> {
+  const query = { search: '', facets: {}, favoriteOnly: false, sortDirection: 'asc' as const, page: 0, pageSize: 100, ...input };
+  if (isTauri()) return invoke<MonsterPage>('monster_list', { query });
+  const all = await Promise.all(readBrowserMonsters()
+    .filter((item) => item.document.libraryId === query.libraryId && (query.status === 'all' || item.document.status === query.status))
+    .map(summary));
+  const needle = normalizeSearch(query.search);
+  const filtered = all.filter((row) => (!needle || normalizeSearch([row.name, row.secondaryLabel ?? '', ...(row.searchText ?? [])].join(' ')).includes(needle))
+    && (!query.favoriteOnly || row.favorite)
+    && Object.entries(query.facets).every(([key, values]) => values.length === 0 || values.some((value) => row.facets[key]?.includes(value))));
+  filtered.sort((left, right) => compareName(left, right, query.sortDirection));
+  const start = query.page * query.pageSize;
+  return { items: filtered.slice(start, start + query.pageSize), total: filtered.length, page: query.page, pageSize: query.pageSize };
+}
+
 export async function listMonsters(libraryId: string, status: MonsterStatus | 'all' = 'active'): Promise<MonsterSummary[]> {
-  if (isTauri()) return invoke<MonsterSummary[]>('monster_list', { libraryId, status });
-  return readBrowserMonsters().filter((item) => item.document.libraryId === libraryId && (status === 'all' || item.document.status === status)).map(summary).sort((a, b) => a.name.normalize('NFD').localeCompare(b.name.normalize('NFD'), 'pt-BR'));
+  const items: MonsterSummary[] = [];
+  let page = 0;
+  let total = 0;
+  do {
+    const result = await queryMonsters({ libraryId, status, page, pageSize: 100 });
+    items.push(...result.items);
+    total = result.total;
+    page += 1;
+  } while (items.length < total);
+  return items;
 }
 
 export async function getMonster(id: string): Promise<MonsterRecord> {
@@ -102,8 +159,9 @@ export async function getMonster(id: string): Promise<MonsterRecord> {
 }
 
 export async function createMonster(libraryId: string, document: MonsterInput, imageDataUrl: string | null): Promise<MonsterRecord> {
-  const validation = validateMonster(document);
-  if (!validation.valid) throw { code: 'MONSTER_SCHEMA_INVALID', message: validation.issues.join('\n') };
+  const module = await registry.load(document.systemCode);
+  const validation = module.validateDocument(document);
+  if (!validation.valid) throw { code: 'MONSTER_SCHEMA_INVALID', message: validation.issues.map((issue) => issue.message).join('\n') };
   if (isTauri()) return invoke<MonsterRecord>('monster_create', { libraryId, document, imageDataUrl });
   const library = getBrowserLibrary(libraryId, document.systemCode);
   if (library.deletedAt) throw { code: 'LIBRARY_NOT_FOUND', message: 'A biblioteca está na lixeira.' };
@@ -117,8 +175,9 @@ export async function createMonster(libraryId: string, document: MonsterInput, i
 }
 
 export async function updateMonster(id: string, document: MonsterInput, imageDataUrl: string | null, removeImage: boolean, expectedRowVersion: number): Promise<MonsterRecord> {
-  const validation = validateMonster(document);
-  if (!validation.valid) throw { code: 'MONSTER_SCHEMA_INVALID', message: validation.issues.join('\n') };
+  const module = await registry.load(document.systemCode);
+  const validation = module.validateDocument(document);
+  if (!validation.valid) throw { code: 'MONSTER_SCHEMA_INVALID', message: validation.issues.map((issue) => issue.message).join('\n') };
   if (isTauri()) return invoke<MonsterRecord>('monster_update', { id, document, imageDataUrl, removeImage, expectedRowVersion });
   const items = readBrowserMonsters();
   const current = items.find((item) => item.document.id === id && item.document.status !== 'trashed');

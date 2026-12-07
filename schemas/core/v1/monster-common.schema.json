@@ -1,0 +1,70 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://biblioteca-de-monstros-digital.local/schemas/core/v1/monster-common.schema.json",
+  "title": "CoreMonsterDocument",
+  "description": "Campos comuns a todos os documentos de monstro; propriedades específicas pertencem ao módulo do sistema.",
+  "type": "object",
+  "required": [
+    "id",
+    "libraryId",
+    "systemCode",
+    "schemaKey",
+    "schemaVersion",
+    "name",
+    "status",
+    "image",
+    "contentHash",
+    "createdAt",
+    "updatedAt"
+  ],
+  "properties": {
+    "id": { "$ref": "#/$defs/uuid" },
+    "libraryId": { "$ref": "#/$defs/uuid" },
+    "systemCode": { "type": "string", "pattern": "^[a-z][a-z0-9_-]{1,31}$" },
+    "schemaKey": { "type": "string", "minLength": 1 },
+    "schemaVersion": { "type": "integer", "minimum": 1 },
+    "name": { "type": "string", "minLength": 1 },
+    "status": { "enum": ["active", "archived", "trashed"] },
+    "image": {
+      "anyOf": [
+        { "$ref": "#/$defs/image" },
+        { "type": "null" }
+      ]
+    },
+    "contentHash": { "$ref": "#/$defs/hash" },
+    "createdAt": { "$ref": "#/$defs/utcDateTime" },
+    "updatedAt": { "$ref": "#/$defs/utcDateTime" },
+    "rowVersion": { "type": "integer", "minimum": 1 }
+  },
+  "$defs": {
+    "uuid": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+    },
+    "hash": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "utcDateTime": {
+      "type": "string",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,3})?Z$"
+    },
+    "image": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["path", "mediaType", "width", "height", "sha256"],
+      "properties": {
+        "path": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 500,
+          "pattern": "^(?!/)(?!.*(?:^|/)\\.\\.(?:/|$))[A-Za-z0-9._/-]+$"
+        },
+        "mediaType": { "const": "image/webp" },
+        "width": { "type": "integer", "minimum": 1, "maximum": 2048 },
+        "height": { "type": "integer", "minimum": 1, "maximum": 2048 },
+        "sha256": { "$ref": "#/$defs/hash" }
+      }
+    }
+  }
+}

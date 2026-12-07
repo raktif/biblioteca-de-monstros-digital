@@ -1,0 +1,31 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://biblioteca-de-monstros-digital.local/tests/fixture_system/portable/v2/monster-data-v1.schema.json",
+  "title": "Sistema fictício de prova — dados portáteis v2",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "rating",
+    "notes",
+    "tags"
+  ],
+  "properties": {
+    "rating": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 100
+    },
+    "notes": {
+      "type": "string",
+      "maxLength": 5000
+    },
+    "tags": {
+      "type": "array",
+      "maxItems": 50,
+      "items": {
+        "type": "string",
+        "maxLength": 80
+      }
+    }
+  }
+}

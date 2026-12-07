@@ -113,7 +113,7 @@ pub async fn library_create(
 ) -> AppResult<LibraryDto> {
     validate_crop(crop_x, crop_y)?;
     let name = validate_name(name)?;
-    let pool = state.pool().await?;
+    let pool = state.writable_pool().await?;
     validate_system(&pool, &system_code).await?;
 
     let id = Uuid::new_v4().to_string();
@@ -196,7 +196,7 @@ pub async fn library_update(
         ));
     }
     let name = validate_name(name)?;
-    let pool = state.pool().await?;
+    let pool = state.writable_pool().await?;
     validate_system(&pool, &system_code).await?;
 
     let current = sqlx::query_as::<_, (String, i64, Option<String>, Option<String>, Option<i64>, Option<i64>)>(
@@ -328,7 +328,7 @@ pub async fn library_move_to_trash(
     id: String,
     expected_row_version: i64,
 ) -> AppResult<()> {
-    let pool = state.pool().await?;
+    let pool = state.writable_pool().await?;
     let now = OffsetDateTime::now_utc();
     let deleted_at = format_time(now)?;
     let purge_after = format_time(now + Duration::days(30))?;
@@ -350,7 +350,7 @@ pub async fn library_move_to_trash(
 
 #[tauri::command]
 pub async fn library_restore(state: tauri::State<'_, AppState>, id: String) -> AppResult<()> {
-    let pool = state.pool().await?;
+    let pool = state.writable_pool().await?;
     let now = utc_now()?;
     let result = sqlx::query(
         "UPDATE libraries SET deleted_at = NULL, purge_after = NULL, updated_at = ?, row_version = row_version + 1 WHERE id = ? AND deleted_at IS NOT NULL AND purge_after > ?",
@@ -384,7 +384,7 @@ pub async fn library_delete_permanently(
     id: String,
     confirmation_name: String,
 ) -> AppResult<()> {
-    let pool = state.pool().await?;
+    let pool = state.writable_pool().await?;
     let name = sqlx::query_scalar::<_, String>(
         "SELECT name FROM libraries WHERE id = ? AND deleted_at IS NOT NULL",
     )

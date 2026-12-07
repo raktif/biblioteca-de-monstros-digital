@@ -1,4 +1,5 @@
 use std::{
+    collections::HashSet,
     fs,
     io::{Cursor, Write},
     path::{Path, PathBuf},
@@ -10,10 +11,11 @@ use image::{
     metadata::Cicp,
 };
 use sha2::{Digest, Sha256};
+use sqlx::SqlitePool;
 
 use crate::error::{AppError, AppResult};
 
-const MAX_INPUT_BYTES: usize = 10 * 1024 * 1024;
+const MAX_INPUT_BYTES: usize = 16 * 1024 * 1024;
 const MAX_INPUT_PIXELS: u64 = 40_000_000;
 const MAX_STORED_DIMENSION: u32 = 2048;
 const THUMBNAIL_DIMENSION: u32 = 256;
@@ -58,7 +60,7 @@ impl NormalizedLibraryImage {
         if bytes.is_empty() || bytes.len() > MAX_INPUT_BYTES {
             return Err(AppError::new(
                 "IMAGE_TOO_LARGE",
-                "A imagem deve ter no máximo 10 MiB.",
+                "A imagem deve ter no máximo 16 MiB.",
             ));
         }
 
@@ -138,6 +140,59 @@ impl NormalizedLibraryImage {
             height: stored_height,
         })
     }
+}
+
+pub async fn recover_crash_orphans(pool: &SqlitePool, app_data_dir: &Path) -> AppResult<()> {
+    let library_paths = sqlx::query_scalar::<_, Option<String>>("SELECT image_path FROM libraries")
+        .fetch_all(pool)
+        .await?;
+    let monster_paths = sqlx::query_scalar::<_, Option<String>>("SELECT image_path FROM monsters")
+        .fetch_all(pool)
+        .await?;
+    let library_ids = library_paths
+        .into_iter()
+        .flatten()
+        .filter_map(|path| {
+            path.strip_prefix("images/libraries/")?
+                .split('/')
+                .next()
+                .map(str::to_owned)
+        })
+        .collect::<HashSet<_>>();
+    let monster_ids = monster_paths
+        .into_iter()
+        .flatten()
+        .filter_map(|path| {
+            path.strip_prefix("images/monsters/")?
+                .split('/')
+                .next()
+                .map(str::to_owned)
+        })
+        .collect::<HashSet<_>>();
+    remove_unreferenced_directories(&app_data_dir.join("images/libraries"), &library_ids)?;
+    remove_unreferenced_directories(&app_data_dir.join("images/monsters"), &monster_ids)?;
+    let staging = app_data_dir.join("staging/images");
+    for entry in std::fs::read_dir(staging)? {
+        let entry = entry?;
+        if entry.file_type()?.is_dir() {
+            std::fs::remove_dir_all(entry.path())?;
+        } else if entry.file_type()?.is_file() {
+            std::fs::remove_file(entry.path())?;
+        }
+    }
+    Ok(())
+}
+
+fn remove_unreferenced_directories(root: &Path, referenced: &HashSet<String>) -> AppResult<()> {
+    for entry in std::fs::read_dir(root)? {
+        let entry = entry?;
+        if entry.file_type()?.is_dir()
+            && !referenced.contains(&entry.file_name().to_string_lossy().to_string())
+        {
+            std::fs::remove_dir_all(entry.path())?;
+        }
+    }
+    Ok(())
 }
 
 impl StagedImageChange {

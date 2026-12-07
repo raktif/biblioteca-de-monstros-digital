@@ -421,9 +421,7 @@ body:has(.monster-sheet-overlay) { overflow: hidden; }
 .app-shell[data-theme="night"] .portable-dropzone,
 .app-shell[data-theme="night"] .portable-dropzone.dragging,
 .app-shell[data-theme="night"] .portable-preview-table th,
-.app-shell[data-theme="night"] .sheet-table-scroll th,
-.app-shell[data-theme="night"] .shadowlords-general-lines > div:nth-child(odd),
-.app-shell[data-theme="night"] .shadowlords-stat-lines > div:nth-child(odd) { color:#c8d5cb; border-color:#3c4d43; background:#24332d; }
+.app-shell[data-theme="night"] .sheet-table-scroll th { color:#c8d5cb; border-color:#3c4d43; background:#24332d; }
 .app-shell[data-theme="night"] .sheet-table-scroll td,
 .app-shell[data-theme="night"] .portable-preview-table td,
 .app-shell[data-theme="night"] .portable-preview-table caption,
@@ -463,33 +461,6 @@ body:has(.monster-sheet-overlay) { overflow: hidden; }
   .monster-browser-controls { grid-template-columns:repeat(3,minmax(0,1fr)); }
 }
 
-.shadowlords-sheet-body .shadowlords-identity, .add2e-sheet-body .add2e-identity { display:grid; grid-template-columns:minmax(0,1fr); gap:2rem; align-items:stretch; }
-.shadowlords-sheet-body .shadowlords-identity.has-image, .add2e-sheet-body .add2e-identity.has-image { grid-template-columns:minmax(0,1fr) minmax(280px,38%); }
-.shadowlords-general-lines { margin-top:1.5rem; border-top:1px solid var(--line); }
-.shadowlords-general-lines > div { display:grid; grid-template-columns:minmax(130px,22%) 1fr; gap:1rem; padding:.7rem .85rem; border-bottom:1px solid var(--line); }
-.shadowlords-general-lines > div:nth-child(odd), .shadowlords-stat-lines > div:nth-child(odd) { background:#f4f5f7; }
-.shadowlords-general-lines strong, .add2e-general-lines dt { color:var(--ink-muted); font-size:.85rem; font-weight:700; }
-.add2e-general-lines { margin:1.5rem 0 0; border-top:1px solid var(--line); }
-.add2e-general-lines > div { display:grid; grid-template-columns:minmax(130px,22%) 1fr; gap:1rem; padding:.7rem .85rem; border-bottom:1px solid var(--line); }
-.add2e-general-lines > div:nth-child(odd) { background:#f4f5f7; }
-.add2e-general-lines dd { margin:0; }
-.shadowlords-sheet-body .monster-sheet-image, .add2e-sheet-body .monster-sheet-image { width:100%; max-width:none; height:auto; min-height:0; aspect-ratio:auto; align-self:stretch; margin:22px 0 0; border-color:transparent; background:transparent; }
-.shadowlords-stat-block h2 { text-transform:uppercase; letter-spacing:.12em; }
-.shadowlords-attribute-strip { display:grid; grid-template-columns:repeat(6,minmax(0,1fr)); gap:.5rem; margin:1rem 0; }
-.shadowlords-attribute-strip > div { display:grid; justify-items:center; gap:.25rem; padding:.7rem .35rem; background:#122c4a; color:#fff; border-radius:6px; }
-.shadowlords-attribute-strip span { font-size:.75rem; letter-spacing:.08em; }
-.shadowlords-attribute-strip strong { font-size:1.35rem; }
-.shadowlords-stat-lines { margin:0; }
-.shadowlords-stat-lines > div { display:grid; grid-template-columns:minmax(130px,22%) 1fr; gap:1rem; padding:.7rem .85rem; border-bottom:1px solid var(--line); }
-.shadowlords-stat-lines dt { color:var(--ink-muted); font-weight:700; }
-.shadowlords-stat-lines dd { margin:0; }
-.shadowlords-stat-lines small { color:var(--ink-muted); }
-.shadowlords-narratives { display:grid; grid-template-columns:1fr; gap:1rem; }
-@media (min-width:1100px) { .shadowlords-narratives { grid-template-columns:repeat(2,minmax(0,1fr)); } }
-@media (max-width:700px) {
-  .shadowlords-sheet-body .shadowlords-identity.has-image, .add2e-sheet-body .add2e-identity.has-image { grid-template-columns:1fr; }
-  .shadowlords-sheet-body .monster-sheet-image, .add2e-sheet-body .monster-sheet-image { max-width:440px; height:420px; margin:0 auto; }
-}
 @media (max-width:700px) { .crop-editor-backdrop { padding:18px; } .crop-editor-dialog { padding:24px 18px; } .crop-editor-stage { aspect-ratio:3 / 1; } }
 .portable-package-list { margin-top: 16px; border: 1px solid #e3e9e1; border-radius: 8px; overflow: hidden; background: #fff; }
 .portable-package-actions { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 12px; border-bottom: 1px solid #e3e9e1; color: #3b5948; }

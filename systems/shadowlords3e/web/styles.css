@@ -1,0 +1,25 @@
+.shadowlords-sheet-body .shadowlords-identity { display:grid; grid-template-columns:minmax(0,1fr); gap:2rem; align-items:stretch; }
+.shadowlords-sheet-body .shadowlords-identity.has-image { grid-template-columns:minmax(0,1fr) minmax(280px,38%); }
+.shadowlords-general-lines { margin-top:1.5rem; border-top:1px solid var(--line); }
+.shadowlords-general-lines > div { display:grid; grid-template-columns:minmax(130px,22%) 1fr; gap:1rem; padding:.7rem .85rem; border-bottom:1px solid var(--line); }
+.shadowlords-general-lines > div:nth-child(odd), .shadowlords-stat-lines > div:nth-child(odd) { background:var(--module-row-alt, #f4f5f7); }
+.shadowlords-general-lines strong { color:var(--ink-muted); font-size:.85rem; font-weight:700; }
+.shadowlords-sheet-body .monster-sheet-image { width:100%; max-width:none; height:auto; min-height:0; aspect-ratio:auto; align-self:stretch; margin:22px 0 0; border-color:transparent; background:transparent; }
+.shadowlords-stat-block h2 { text-transform:uppercase; letter-spacing:.12em; }
+.shadowlords-attribute-strip { display:grid; grid-template-columns:repeat(6,minmax(0,1fr)); gap:.5rem; margin:1rem 0; }
+.shadowlords-attribute-strip > div { display:grid; justify-items:center; gap:.25rem; padding:.7rem .35rem; background:var(--module-accent, #122c4a); color:#fff; border-radius:6px; }
+.shadowlords-attribute-strip span { font-size:.75rem; letter-spacing:.08em; }
+.shadowlords-attribute-strip strong { font-size:1.35rem; }
+.shadowlords-stat-lines { margin:0; }
+.shadowlords-stat-lines > div { display:grid; grid-template-columns:minmax(130px,22%) 1fr; gap:1rem; padding:.7rem .85rem; border-bottom:1px solid var(--line); }
+.shadowlords-stat-lines dt { color:var(--ink-muted); font-weight:700; }
+.shadowlords-stat-lines dd { margin:0; }
+.shadowlords-stat-lines small { color:var(--ink-muted); }
+.shadowlords-narratives { display:grid; grid-template-columns:1fr; gap:1rem; }
+@media (min-width:1100px) { .shadowlords-narratives { grid-template-columns:repeat(2,minmax(0,1fr)); } }
+@media (max-width:700px) {
+  .shadowlords-sheet-body .shadowlords-identity.has-image { grid-template-columns:1fr; }
+  .shadowlords-sheet-body .monster-sheet-image { max-width:440px; height:420px; margin:0 auto; }
+}
+.app-shell[data-theme="night"] .shadowlords-general-lines > div:nth-child(odd),
+.app-shell[data-theme="night"] .shadowlords-stat-lines > div:nth-child(odd) { color:var(--module-text, #c8d5cb); border-color:var(--module-border, #3c4d43); background:var(--module-row-alt, #24332d); }

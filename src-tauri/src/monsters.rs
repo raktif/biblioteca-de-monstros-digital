@@ -1,12 +1,13 @@
 use std::{
+    collections::HashMap,
     fs,
     path::{Path, PathBuf},
 };
 
 use base64::{Engine as _, engine::general_purpose::STANDARD};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use sqlx::{AssertSqlSafe, FromRow, Sqlite, SqlitePool, Transaction};
+use sqlx::{AssertSqlSafe, FromRow, QueryBuilder, Sqlite, SqlitePool};
 use time::{Duration, OffsetDateTime, format_description::well_known::Rfc3339};
 use unicode_normalization::{UnicodeNormalization, char::is_combining_mark};
 use uuid::Uuid;
@@ -15,7 +16,9 @@ use crate::{
     database::{AppState, utc_now},
     error::{AppError, AppResult},
     images::{NormalizedLibraryImage, StagedImageChange},
+    monster_projection::{self, normalize_search, write_projection},
     monster_validation::{canonical_hash, validate_monster},
+    systems::MonsterSystemModule,
 };
 
 #[derive(Debug, Serialize)]
@@ -24,14 +27,76 @@ pub struct MonsterSummary {
     pub id: String,
     pub library_id: String,
     pub name: String,
-    pub editorial_category: Option<String>,
+    pub secondary_label: Option<String>,
     pub status: String,
     pub image_data_url: Option<String>,
     pub updated_at: String,
     pub created_at: String,
     pub row_version: i64,
-    pub terrains: Vec<String>,
-    pub activity_periods: Vec<String>,
+    pub facets: HashMap<String, Vec<String>>,
+    pub favorite: bool,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PortableImportRecord {
+    pub document: Value,
+    pub image_data_url: Option<String>,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PortableImportBatchResult {
+    pub library_id: String,
+    pub monsters: Vec<MonsterDto>,
+}
+
+struct PreparedPortableMonster {
+    id: String,
+    status: String,
+    document: Value,
+    projection: crate::systems::MonsterProjection,
+    json: String,
+    name: String,
+    sort_name: String,
+    image_path: Option<String>,
+    image: Option<NormalizedLibraryImage>,
+    now: String,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MonsterListQuery {
+    pub library_id: String,
+    pub status: String,
+    #[serde(default)]
+    pub search: String,
+    #[serde(default)]
+    pub facets: HashMap<String, Vec<String>>,
+    #[serde(default)]
+    pub favorite_only: bool,
+    #[serde(default = "default_sort_direction")]
+    pub sort_direction: String,
+    #[serde(default)]
+    pub page: i64,
+    #[serde(default = "default_page_size")]
+    pub page_size: i64,
+}
+
+fn default_sort_direction() -> String {
+    "asc".to_owned()
+}
+fn default_page_size() -> i64 {
+    100
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MonsterPage {
+    pub items: Vec<MonsterSummary>,
+    pub total: i64,
+    pub page: i64,
+    pub page_size: i64,
 }
 
 #[derive(Debug, Serialize)]
@@ -47,98 +112,175 @@ struct MonsterRow {
     library_id: String,
     name: String,
     status: String,
-    document_json: String,
     image_path: Option<String>,
     updated_at: String,
     row_version: i64,
+    created_at: String,
+    secondary_label: Option<String>,
+    favorite: i64,
 }
-
-const MONSTER_SELECT: &str = "SELECT m.id, m.library_id, m.name, m.status, m.document_json, m.image_path, m.updated_at, m.row_version FROM monsters m";
 
 #[tauri::command]
 pub async fn monster_list(
     state: tauri::State<'_, AppState>,
-    library_id: String,
-    status: String,
-) -> AppResult<Vec<MonsterSummary>> {
-    if !matches!(status.as_str(), "active" | "archived" | "trashed" | "all") {
+    query: MonsterListQuery,
+) -> AppResult<MonsterPage> {
+    validate_monster_list_query(&query)?;
+    let pool = state.pool().await?;
+    monster_projection::ensure_ready(&pool).await?;
+    list_monster_page(&pool, state.app_data_dir(), &query).await
+}
+
+fn validate_monster_list_query(query: &MonsterListQuery) -> AppResult<()> {
+    if !matches!(
+        query.status.as_str(),
+        "active" | "archived" | "trashed" | "all"
+    ) {
         return Err(AppError::new(
             "MONSTER_STATUS_INVALID",
             "Selecione um estado de listagem válido.",
         ));
     }
-    let pool = state.pool().await?;
-    let query = format!(
-        "{MONSTER_SELECT} JOIN libraries l ON l.id = m.library_id WHERE m.library_id = ? AND l.deleted_at IS NULL AND (? = 'all' OR m.status = ?) ORDER BY m.sort_name COLLATE BINARY, m.created_at, m.id"
+    if !matches!(query.sort_direction.as_str(), "asc" | "desc") {
+        return Err(AppError::new(
+            "MONSTER_SORT_INVALID",
+            "A ordenação solicitada é inválida.",
+        ));
+    }
+    if query.page < 0 {
+        return Err(AppError::new(
+            "MONSTER_PAGE_INVALID",
+            "A página deve ser um inteiro maior ou igual a zero.",
+        ));
+    }
+    if !(1..=100).contains(&query.page_size) {
+        return Err(AppError::new(
+            "MONSTER_PAGE_SIZE_INVALID",
+            "O tamanho da página deve estar entre 1 e 100.",
+        ));
+    }
+    if query.page.checked_mul(query.page_size).is_none() {
+        return Err(AppError::new(
+            "MONSTER_PAGE_INVALID",
+            "A página solicitada excede o limite permitido.",
+        ));
+    }
+    Ok(())
+}
+
+async fn list_monster_page(
+    pool: &SqlitePool,
+    app_data_dir: &Path,
+    query: &MonsterListQuery,
+) -> AppResult<MonsterPage> {
+    let search = normalize_search(&query.search);
+    let mut count = QueryBuilder::<Sqlite>::new(
+        "SELECT COUNT(*) FROM monsters m JOIN libraries l ON l.id = m.library_id JOIN monster_index mi ON mi.monster_id = m.id WHERE l.deleted_at IS NULL AND m.library_id = ",
     );
-    let rows = sqlx::query_as::<_, MonsterRow>(AssertSqlSafe(query.as_str()))
-        .bind(library_id)
-        .bind(&status)
-        .bind(&status)
-        .fetch_all(&pool)
+    count.push_bind(&query.library_id);
+    append_list_conditions(&mut count, query, &search);
+    let total = count.build_query_scalar::<i64>().fetch_one(pool).await?;
+
+    let sort = if query.sort_direction == "desc" {
+        "DESC"
+    } else {
+        "ASC"
+    };
+    let mut builder = QueryBuilder::<Sqlite>::new(
+        "SELECT m.id, m.library_id, m.name, m.status, m.image_path, m.updated_at, m.row_version, m.created_at, mi.secondary_label, COALESCE(mus.favorite, 0) AS favorite FROM monsters m JOIN libraries l ON l.id = m.library_id JOIN monster_index mi ON mi.monster_id = m.id LEFT JOIN monster_user_state mus ON mus.monster_id = m.id WHERE l.deleted_at IS NULL AND m.library_id = ",
+    );
+    builder.push_bind(&query.library_id);
+    append_list_conditions(&mut builder, query, &search);
+    builder
+        .push(" ORDER BY m.sort_name ")
+        .push(sort)
+        .push(", m.created_at ASC, m.id ASC LIMIT ");
+    builder
+        .push_bind(query.page_size)
+        .push(" OFFSET ")
+        .push_bind(query.page * query.page_size);
+    let rows = builder
+        .build_query_as::<MonsterRow>()
+        .fetch_all(pool)
         .await?;
-    rows.into_iter()
-        .map(|row| {
-            let document = parse_document(&row.document_json)?;
-            let (terrains, activity_periods) = document
-                .get("profiles")
-                .and_then(Value::as_array)
-                .map(|profiles| {
-                    let collect_codes = |field: &str| {
-                        let mut values = profiles
-                            .iter()
-                            .flat_map(|profile| {
-                                profile
-                                    .get(field)
-                                    .and_then(Value::as_array)
-                                    .into_iter()
-                                    .flatten()
-                            })
-                            .filter_map(|entry| {
-                                entry.get("code").and_then(Value::as_str).map(str::to_owned)
-                            })
-                            .collect::<Vec<_>>();
-                        values.sort();
-                        values.dedup();
-                        values
-                    };
-                    (collect_codes("terrains"), collect_codes("activityPeriods"))
-                })
-                .unwrap_or_default();
-            Ok(MonsterSummary {
-                id: row.id,
-                library_id: row.library_id,
-                name: row.name,
-                editorial_category: document
-                    .get("editorialCategory")
-                    .and_then(Value::as_str)
-                    .map(str::to_owned)
-                    .or_else(|| {
-                        document
-                            .get("descriptors")
-                            .and_then(Value::as_array)
-                            .map(|items| {
-                                items
-                                    .iter()
-                                    .filter_map(Value::as_str)
-                                    .collect::<Vec<_>>()
-                                    .join(", ")
-                            })
-                    }),
-                status: row.status,
-                image_data_url: thumbnail_data_url(state.app_data_dir(), row.image_path.as_deref()),
-                updated_at: row.updated_at,
-                created_at: document
-                    .get("createdAt")
-                    .and_then(Value::as_str)
-                    .unwrap_or_default()
-                    .to_owned(),
-                row_version: row.row_version,
-                terrains,
-                activity_periods,
-            })
+
+    let ids = rows.iter().map(|row| row.id.clone()).collect::<Vec<_>>();
+    let mut facet_map: HashMap<String, HashMap<String, Vec<String>>> = HashMap::new();
+    if !ids.is_empty() {
+        let mut facets = QueryBuilder::<Sqlite>::new(
+            "SELECT monster_id, facet_key, facet_value FROM monster_facets WHERE monster_id IN (",
+        );
+        let mut separated = facets.separated(", ");
+        for id in &ids {
+            separated.push_bind(id);
+        }
+        facets.push(") ORDER BY facet_key, facet_value");
+        for (monster_id, key, value) in facets
+            .build_query_as::<(String, String, String)>()
+            .fetch_all(pool)
+            .await?
+        {
+            facet_map
+                .entry(monster_id)
+                .or_default()
+                .entry(key)
+                .or_default()
+                .push(value);
+        }
+    }
+
+    let items = rows
+        .into_iter()
+        .map(|row| MonsterSummary {
+            id: row.id.clone(),
+            library_id: row.library_id,
+            name: row.name,
+            secondary_label: row.secondary_label,
+            status: row.status,
+            image_data_url: thumbnail_data_url(app_data_dir, row.image_path.as_deref()),
+            updated_at: row.updated_at,
+            created_at: row.created_at,
+            row_version: row.row_version,
+            facets: facet_map.remove(&row.id).unwrap_or_default(),
+            favorite: row.favorite != 0,
         })
-        .collect()
+        .collect();
+
+    Ok(MonsterPage {
+        items,
+        total,
+        page: query.page,
+        page_size: query.page_size,
+    })
+}
+
+fn append_list_conditions(
+    builder: &mut QueryBuilder<Sqlite>,
+    query: &MonsterListQuery,
+    search: &str,
+) {
+    if query.status != "all" {
+        builder.push(" AND m.status = ").push_bind(&query.status);
+    }
+    if !search.is_empty() {
+        builder
+            .push(" AND (instr(m.sort_name, ")
+            .push_bind(search)
+            .push(") > 0 OR instr(mi.search_text, ")
+            .push_bind(search)
+            .push(") > 0)");
+    }
+    for (key, values) in query.facets.iter().filter(|(_, values)| !values.is_empty()) {
+        builder.push(" AND EXISTS (SELECT 1 FROM monster_facets mf WHERE mf.monster_id = m.id AND mf.facet_key = ").push_bind(key).push(" AND mf.facet_value IN (");
+        let mut separated = builder.separated(", ");
+        for value in values {
+            separated.push_bind(value);
+        }
+        builder.push(") )");
+    }
+    if query.favorite_only {
+        builder.push(" AND EXISTS (SELECT 1 FROM monster_user_state musf WHERE musf.monster_id = m.id AND musf.favorite = 1)");
+    }
 }
 
 #[tauri::command]
@@ -152,16 +294,25 @@ pub async fn monster_get(state: tauri::State<'_, AppState>, id: String) -> AppRe
 pub async fn monster_create(
     state: tauri::State<'_, AppState>,
     library_id: String,
+    document: Value,
+    image_data_url: Option<String>,
+) -> AppResult<MonsterDto> {
+    create_monster(&state, library_id, document, image_data_url).await
+}
+
+async fn create_monster(
+    state: &AppState,
+    library_id: String,
     mut document: Value,
     image_data_url: Option<String>,
 ) -> AppResult<MonsterDto> {
-    let pool = state.pool().await?;
+    let pool = state.writable_pool().await?;
     let system_code = document
         .get("systemCode")
         .and_then(Value::as_str)
         .ok_or_else(invalid_document)?
         .to_owned();
-    ensure_library_system(&pool, &library_id, &system_code).await?;
+    let system_module = ensure_library_system(state.registry(), &pool, &library_id, &system_code).await?;
     let id = Uuid::new_v4().to_string();
     let now = format_time(OffsetDateTime::now_utc())?;
     let name = validate_name(
@@ -180,6 +331,7 @@ pub async fn monster_create(
         &id,
         &library_id,
         &system_code,
+        system_module.descriptor(),
         "active",
         1,
         &now,
@@ -187,7 +339,8 @@ pub async fn monster_create(
     )?;
     set_image_metadata(&mut document, &id, image.as_ref());
     document["contentHash"] = Value::String(canonical_hash(&document)?);
-    validate_monster(&document)?;
+    validate_monster(state.registry(), &document)?;
+    let projection = monster_projection::normalize_projection(system_module.project(&document)?);
     let document_json = serde_json::to_string(&document).map_err(|_| {
         AppError::internal(
             "MONSTER_SERIALIZATION_FAILED",
@@ -206,12 +359,13 @@ pub async fn monster_create(
         .map(|image| stage_monster_image(state.app_data_dir(), &id, Some(image)))
         .transpose()?;
     let mut transaction = pool.begin().await?;
-    sqlx::query("INSERT INTO monsters (id, library_id, name, sort_name, status, schema_key, schema_version, document_json, image_path, thumbnail_path, image_hash, image_width, image_height, content_hash, created_at, updated_at, row_version) VALUES (?, ?, ?, ?, 'active', ?, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)")
+    sqlx::query("INSERT INTO monsters (id, library_id, name, sort_name, status, schema_key, schema_version, document_json, image_path, thumbnail_path, image_hash, image_width, image_height, content_hash, created_at, updated_at, row_version) VALUES (?, ?, ?, ?, 'active', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)")
         .bind(&id)
         .bind(&library_id)
         .bind(&name)
         .bind(sort_name)
-        .bind(schema_key(&system_code)?)
+        .bind(document.get("schemaKey").and_then(Value::as_str).ok_or_else(invalid_document)?)
+        .bind(document.get("schemaVersion").and_then(Value::as_i64).ok_or_else(invalid_document)?)
         .bind(&document_json)
         .bind(&image_path)
         .bind(image_path.as_ref().map(|path| path.replace("main.webp", "thumb.webp")))
@@ -223,7 +377,7 @@ pub async fn monster_create(
         .bind(&now)
         .execute(&mut *transaction)
         .await?;
-    sync_profiles(&mut transaction, &id, &document).await?;
+    write_projection(&mut transaction, &id, &projection).await?;
     if let Some(change) = staged.as_mut() {
         if let Err(error) = change.apply() {
             let _ = transaction.rollback().await;
@@ -244,8 +398,333 @@ pub async fn monster_create(
 }
 
 #[tauri::command]
+pub async fn portable_import_batch(
+    state: tauri::State<'_, AppState>,
+    library_id: Option<String>,
+    library_name: Option<String>,
+    system_code: String,
+    library_image_data_url: Option<String>,
+    records: Vec<PortableImportRecord>,
+) -> AppResult<PortableImportBatchResult> {
+    portable_import_batch_service(
+        &state,
+        library_id,
+        library_name,
+        system_code,
+        library_image_data_url,
+        records,
+    )
+    .await
+}
+
+async fn portable_import_batch_service(
+    state: &AppState,
+    library_id: Option<String>,
+    library_name: Option<String>,
+    system_code: String,
+    library_image_data_url: Option<String>,
+    records: Vec<PortableImportRecord>,
+) -> AppResult<PortableImportBatchResult> {
+    if records.len() > 10_000 {
+        return Err(AppError::new(
+            "PACKAGE_IMPORT_FAILED",
+            "A quantidade de monstros do pacote nÃ£o Ã© vÃ¡lida.",
+        ));
+    }
+    if library_id.is_some() == library_name.is_some() {
+        return Err(AppError::new(
+            "PACKAGE_IMPORT_FAILED",
+            "Informe uma biblioteca existente ou os dados de uma nova biblioteca.",
+        ));
+    }
+    let pool = state.writable_pool().await?;
+    let module = state.registry()
+        .require(&system_code)
+        .map_err(|_| {
+            AppError::new(
+                "PACKAGE_SYSTEM_UNAVAILABLE",
+                "O mÃ³dulo do sistema nÃ£o estÃ¡ disponÃ­vel.",
+            )
+        })?;
+    let mut staged = Vec::<StagedImageChange>::new();
+    let mut new_library: Option<(String, String, String, Option<NormalizedLibraryImage>)> = None;
+    let library_id = if let Some(id) = library_id {
+        let row =
+            sqlx::query("SELECT system_code FROM libraries WHERE id = ? AND deleted_at IS NULL")
+                .bind(&id)
+                .fetch_optional(&pool)
+                .await?;
+        let Some(row) = row else {
+            return Err(AppError::new(
+                "LIBRARY_NOT_FOUND",
+                "A biblioteca de destino nÃ£o estÃ¡ disponÃ­vel.",
+            ));
+        };
+        let destination: String = sqlx::Row::try_get(&row, "system_code")?;
+        if destination != system_code {
+            return Err(AppError::new(
+                "PACKAGE_TARGET_SYSTEM_MISMATCH",
+                "O sistema da biblioteca de destino diverge do pacote.",
+            ));
+        }
+        id
+    } else {
+        let name = validate_name(library_name.as_deref().unwrap_or_default())?;
+        let image = library_image_data_url
+            .as_deref()
+            .map(NormalizedLibraryImage::from_data_url)
+            .transpose()?;
+        let id = Uuid::new_v4().to_string();
+        let now = format_time(OffsetDateTime::now_utc())?;
+        if let Some(image) = image.as_ref() {
+            staged.push(StagedImageChange::stage(
+                state.app_data_dir(),
+                &id,
+                Some(image),
+            )?);
+        }
+        new_library = Some((id.clone(), name, now, image));
+        id
+    };
+
+    let mut prepared = Vec::<PreparedPortableMonster>::with_capacity(records.len());
+    for record in records {
+        let mut document = record.document;
+        let status = document
+            .get("status")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_owned();
+        if status != "active" && status != "archived" {
+            for change in &mut staged {
+                change.rollback();
+            }
+            return Err(AppError::new(
+                "PACKAGE_MONSTER_INVALID",
+                "O status do monstro do pacote nÃ£o Ã© exportÃ¡vel.",
+            ));
+        }
+        let name = match validate_name(
+            document
+                .get("name")
+                .and_then(Value::as_str)
+                .unwrap_or_default(),
+        ) {
+            Ok(value) => value,
+            Err(error) => {
+                for change in &mut staged {
+                    change.rollback();
+                }
+                return Err(error);
+            }
+        };
+        document["name"] = json!(name);
+        let id = Uuid::new_v4().to_string();
+        let now = match format_time(OffsetDateTime::now_utc()) {
+            Ok(value) => value,
+            Err(error) => {
+                for change in &mut staged {
+                    change.rollback();
+                }
+                return Err(error);
+            }
+        };
+        let image = match record
+            .image_data_url
+            .as_deref()
+            .map(NormalizedLibraryImage::from_data_url)
+            .transpose()
+        {
+            Ok(value) => value,
+            Err(error) => {
+                for change in &mut staged {
+                    change.rollback();
+                }
+                return Err(error);
+            }
+        };
+        if let Err(error) = set_common_fields(
+            &mut document,
+            &id,
+            &library_id,
+            &system_code,
+            module.descriptor(),
+            &status,
+            1,
+            &now,
+            &now,
+        ) {
+            for change in &mut staged {
+                change.rollback();
+            }
+            return Err(error);
+        }
+        set_image_metadata(&mut document, &id, image.as_ref());
+        let content_hash = match canonical_hash(&document) {
+            Ok(value) => value,
+            Err(error) => {
+                for change in &mut staged {
+                    change.rollback();
+                }
+                return Err(error);
+            }
+        };
+        document["contentHash"] = Value::String(content_hash);
+        if let Err(error) = validate_monster(state.registry(), &document) {
+            for change in &mut staged {
+                change.rollback();
+            }
+            return Err(error);
+        }
+        let projection = match module.project(&document) {
+            Ok(value) => monster_projection::normalize_projection(value),
+            Err(error) => {
+                for change in &mut staged {
+                    change.rollback();
+                }
+                return Err(error);
+            }
+        };
+        let json = match serde_json::to_string(&document) {
+            Ok(value) => value,
+            Err(_) => {
+                for change in &mut staged {
+                    change.rollback();
+                }
+                return Err(AppError::new(
+                    "PACKAGE_IMPORT_FAILED",
+                    "Falha de serializa??o do documento importado.",
+                ));
+            }
+        };
+        let sort_name = normalize_sort_name(&name);
+        if let Some(image) = image.as_ref() {
+            match stage_monster_image(state.app_data_dir(), &id, Some(image)) {
+                Ok(change) => staged.push(change),
+                Err(error) => {
+                    for change in &mut staged {
+                        change.rollback();
+                    }
+                    return Err(error);
+                }
+            }
+        }
+        let image_path = image.as_ref().map(|_| monster_image_path(&id));
+        prepared.push(PreparedPortableMonster {
+            id,
+            status,
+            document,
+            projection,
+            json,
+            name,
+            sort_name,
+            image_path,
+            image,
+            now,
+        });
+    }
+
+    let mut transaction = match pool.begin().await {
+        Ok(transaction) => transaction,
+        Err(error) => {
+            for change in &mut staged {
+                change.rollback();
+            }
+            return Err(error.into());
+        }
+    };
+    if let Some((id, name, now, image)) = new_library.as_ref() {
+        let path = image
+            .as_ref()
+            .map(|_| format!("images/libraries/{id}/cover.webp"));
+        let result = sqlx::query("INSERT INTO libraries (id, system_code, name, sort_name, image_path, image_hash, image_width, image_height, crop_x, crop_y, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0.5, 0.5, ?, ?)")
+            .bind(id).bind(&system_code).bind(name).bind(normalize_sort_name(name)).bind(&path)
+            .bind(image.as_ref().map(|item| item.sha256.as_str()))
+            .bind(image.as_ref().map(|item| i64::from(item.width))).bind(image.as_ref().map(|item| i64::from(item.height)))
+            .bind(now).bind(now).execute(&mut *transaction).await;
+        if let Err(error) = result {
+            let _ = transaction.rollback().await;
+            for change in &mut staged {
+                change.rollback();
+            }
+            return Err(error.into());
+        }
+    }
+    for item in &prepared {
+        let result = sqlx::query("INSERT INTO monsters (id, library_id, name, sort_name, status, schema_key, schema_version, document_json, image_path, thumbnail_path, image_hash, image_width, image_height, content_hash, created_at, updated_at, row_version) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)")
+            .bind(&item.id).bind(&library_id).bind(&item.name).bind(&item.sort_name).bind(&item.status)
+            .bind(item.document.get("schemaKey").and_then(Value::as_str).ok_or_else(invalid_document)?)
+            .bind(item.document.get("schemaVersion").and_then(Value::as_i64).ok_or_else(invalid_document)?)
+            .bind(&item.json).bind(&item.image_path).bind(item.image_path.as_ref().map(|path| path.replace("main.webp", "thumb.webp")))
+            .bind(item.image.as_ref().map(|image| image.sha256.as_str()))
+            .bind(item.image.as_ref().map(|image| i64::from(image.width))).bind(item.image.as_ref().map(|image| i64::from(image.height)))
+            .bind(item.document.get("contentHash").and_then(Value::as_str).unwrap_or_default()).bind(&item.now).bind(&item.now)
+            .execute(&mut *transaction).await;
+        if let Err(error) = result {
+            let _ = transaction.rollback().await;
+            for change in &mut staged {
+                change.rollback();
+            }
+            return Err(error.into());
+        }
+        if let Err(error) = write_projection(&mut transaction, &item.id, &item.projection).await {
+            let _ = transaction.rollback().await;
+            for change in &mut staged {
+                change.rollback();
+            }
+            return Err(error);
+        }
+    }
+    for index in 0..staged.len() {
+        if let Err(error) = staged[index].apply() {
+            let _ = transaction.rollback().await;
+            for staged_change in &mut staged {
+                staged_change.rollback();
+            }
+            return Err(error);
+        }
+    }
+    if let Err(error) = transaction.commit().await {
+        for change in &mut staged {
+            change.rollback();
+        }
+        return Err(error.into());
+    }
+    for change in staged {
+        change.finish();
+    }
+    let mut monsters = Vec::with_capacity(prepared.len());
+    for item in prepared {
+        monsters.push(get_by_id(&pool, state.app_data_dir(), &item.id).await?);
+    }
+    Ok(PortableImportBatchResult {
+        library_id,
+        monsters,
+    })
+}
+
+#[tauri::command]
 pub async fn monster_update(
     state: tauri::State<'_, AppState>,
+    id: String,
+    document: Value,
+    image_data_url: Option<String>,
+    remove_image: bool,
+    expected_row_version: i64,
+) -> AppResult<MonsterDto> {
+    update_monster(
+        &state,
+        id,
+        document,
+        image_data_url,
+        remove_image,
+        expected_row_version,
+    )
+    .await
+}
+
+async fn update_monster(
+    state: &AppState,
     id: String,
     mut document: Value,
     image_data_url: Option<String>,
@@ -258,7 +737,7 @@ pub async fn monster_update(
             "Escolha uma imagem nova ou remova a imagem atual, mas não faça as duas ações juntas.",
         ));
     }
-    let pool = state.pool().await?;
+    let pool = state.writable_pool().await?;
     let current = fetch_monster(&pool, &id, true).await?;
     if current.row_version != expected_row_version {
         return Err(conflict());
@@ -276,7 +755,7 @@ pub async fn monster_update(
             "O sistema da ficha nÃ£o pode ser alterado.",
         ));
     }
-    ensure_library_system(&pool, &library_id, &system_code).await?;
+    let system_module = ensure_library_system(state.registry(), &pool, &library_id, &system_code).await?;
     let name = validate_name(
         document
             .get("name")
@@ -297,6 +776,7 @@ pub async fn monster_update(
         &id,
         &library_id,
         &system_code,
+        system_module.descriptor(),
         status,
         row_version,
         previous
@@ -313,7 +793,8 @@ pub async fn monster_update(
         set_image_metadata(&mut document, &id, image.as_ref());
     }
     document["contentHash"] = Value::String(canonical_hash(&document)?);
-    validate_monster(&document)?;
+    validate_monster(state.registry(), &document)?;
+    let projection = monster_projection::normalize_projection(system_module.project(&document)?);
     let document_json = serde_json::to_string(&document).map_err(|_| {
         AppError::internal(
             "MONSTER_SERIALIZATION_FAILED",
@@ -399,11 +880,7 @@ pub async fn monster_update(
         let _ = transaction.rollback().await;
         return Err(conflict());
     }
-    sqlx::query("DELETE FROM monster_profiles WHERE monster_id = ?")
-        .bind(&id)
-        .execute(&mut *transaction)
-        .await?;
-    sync_profiles(&mut transaction, &id, &document).await?;
+    write_projection(&mut transaction, &id, &projection).await?;
     if let Some(change) = staged.as_mut() {
         if let Err(error) = change.apply() {
             let _ = transaction.rollback().await;
@@ -430,13 +907,23 @@ pub async fn monster_set_archived(
     archived: bool,
     expected_row_version: i64,
 ) -> AppResult<MonsterDto> {
-    let pool = state.pool().await?;
+    set_monster_archived(&state, id, archived, expected_row_version).await
+}
+
+async fn set_monster_archived(
+    state: &AppState,
+    id: String,
+    archived: bool,
+    expected_row_version: i64,
+) -> AppResult<MonsterDto> {
+    let pool = state.writable_pool().await?;
     let row = fetch_monster(&pool, &id, true).await?;
     if row.row_version != expected_row_version || row.status == "trashed" {
         return Err(conflict());
     }
     let status = if archived { "archived" } else { "active" };
     let document = update_document_state(
+        state.registry(),
         parse_document(&row.document_json)?,
         status,
         row.row_version + 1,
@@ -468,13 +955,14 @@ pub async fn monster_move_to_trash(
     id: String,
     expected_row_version: i64,
 ) -> AppResult<()> {
-    let pool = state.pool().await?;
+    let pool = state.writable_pool().await?;
     let row = fetch_monster(&pool, &id, true).await?;
     if row.row_version != expected_row_version || row.status == "trashed" {
         return Err(conflict());
     }
     let previous_status = row.status.clone();
     let document = update_document_state(
+        state.registry(),
         parse_document(&row.document_json)?,
         "trashed",
         row.row_version + 1,
@@ -504,7 +992,7 @@ pub async fn monster_move_to_trash(
 
 #[tauri::command]
 pub async fn monster_restore(state: tauri::State<'_, AppState>, id: String) -> AppResult<()> {
-    let pool = state.pool().await?;
+    let pool = state.writable_pool().await?;
     let row = fetch_monster(&pool, &id, true).await?;
     if row.status != "trashed" {
         return Err(not_found());
@@ -520,6 +1008,7 @@ pub async fn monster_restore(state: tauri::State<'_, AppState>, id: String) -> A
     }
     let status = row.previous_status.as_deref().unwrap_or("active");
     let document = update_document_state(
+        state.registry(),
         parse_document(&row.document_json)?,
         status,
         row.row_version + 1,
@@ -552,7 +1041,7 @@ pub async fn monster_delete_permanently(
     id: String,
     confirmation_name: String,
 ) -> AppResult<()> {
-    let pool = state.pool().await?;
+    let pool = state.writable_pool().await?;
     let row = fetch_monster(&pool, &id, true).await?;
     if row.status != "trashed" {
         return Err(AppError::new(
@@ -631,6 +1120,7 @@ fn set_common_fields(
     id: &str,
     library_id: &str,
     system_code: &str,
+    descriptor: &crate::systems::SystemDescriptor,
     status: &str,
     row_version: i64,
     created_at: &str,
@@ -645,8 +1135,11 @@ fn set_common_fields(
     object.insert("id".into(), json!(id));
     object.insert("libraryId".into(), json!(library_id));
     object.insert("systemCode".into(), json!(system_code));
-    object.insert("schemaKey".into(), json!(schema_key(system_code)?));
-    object.insert("schemaVersion".into(), json!(1));
+    object.insert("schemaKey".into(), json!(descriptor.schema_key));
+    object.insert(
+        "schemaVersion".into(),
+        json!(descriptor.current_schema_version),
+    );
     object.insert("status".into(), json!(status));
     object.insert("createdAt".into(), json!(created_at));
     object.insert("updatedAt".into(), json!(updated_at));
@@ -665,30 +1158,35 @@ fn set_image_metadata(document: &mut Value, id: &str, image: Option<&NormalizedL
     }
 }
 
-fn update_document_state(mut document: Value, status: &str, row_version: i64) -> AppResult<Value> {
+fn update_document_state(
+    registry: &crate::systems::SystemRegistry,
+    mut document: Value,
+    status: &str,
+    row_version: i64,
+) -> AppResult<Value> {
     let now = format_time(OffsetDateTime::now_utc())?;
     document["status"] = json!(status);
     document["updatedAt"] = json!(now);
     document["rowVersion"] = json!(row_version);
     document["contentHash"] = json!(canonical_hash(&document)?);
-    validate_monster(&document)?;
+    validate_monster(registry, &document)?;
     Ok(document)
 }
 
-async fn ensure_library_system(pool: &SqlitePool, id: &str, expected: &str) -> AppResult<()> {
-    if !matches!(expected, "add2e" | "shadowlords3e") {
-        return Err(AppError::new(
-            "MONSTER_SYSTEM_INVALID",
-            "O sistema da ficha nÃ£o Ã© reconhecido.",
-        ));
-    }
+async fn ensure_library_system(
+    registry: &crate::systems::SystemRegistry,
+    pool: &SqlitePool,
+    id: &str,
+    expected: &str,
+) -> AppResult<&'static dyn MonsterSystemModule> {
+    let module = registry.require(expected)?;
     let system: Option<String> =
         sqlx::query_scalar("SELECT system_code FROM libraries WHERE id = ? AND deleted_at IS NULL")
             .bind(id)
             .fetch_optional(pool)
             .await?;
     match system.as_deref() {
-        Some(actual) if actual == expected => Ok(()),
+        Some(actual) if actual == expected => Ok(module),
         Some(_) => Err(AppError::new(
             "MONSTER_SYSTEM_MISMATCH",
             "O sistema da ficha precisa corresponder ao sistema da biblioteca.",
@@ -700,122 +1198,13 @@ async fn ensure_library_system(pool: &SqlitePool, id: &str, expected: &str) -> A
     }
 }
 
-fn schema_key(system_code: &str) -> AppResult<&'static str> {
-    match system_code {
-        "add2e" => Ok("add2e.monster"),
-        "shadowlords3e" => Ok("shadowlords3e.monster"),
-        _ => Err(AppError::new(
-            "MONSTER_SYSTEM_INVALID",
-            "O sistema da ficha nÃ£o Ã© reconhecido.",
-        )),
-    }
-}
-
-async fn sync_profiles(
-    transaction: &mut Transaction<'_, Sqlite>,
-    monster_id: &str,
-    document: &Value,
-) -> AppResult<()> {
-    let profiles = document
-        .get("profiles")
-        .and_then(Value::as_array)
-        .ok_or_else(|| {
-            AppError::new(
-                "MONSTER_PROFILES_INVALID",
-                "A ficha precisa conter ao menos um perfil.",
-            )
-        })?;
-    for profile in profiles {
-        let id = string_at(profile, "id")?;
-        let frequency = profile.get("frequency").ok_or_else(invalid_document)?;
-        let statistics = profile.get("statistics").ok_or_else(invalid_document)?;
-        let profile_json = canonical_hash(profile)?;
-        sqlx::query("INSERT INTO monster_profiles (id, monster_id, label, kind, is_primary, sort_order, frequency_code, frequency_other, organization, diet, quantity_encounter, size_text, morale_text, treasure_text, climate_terrain_notes, activity_notes, special_defenses_summary, magic_protection_summary, stats_json, content_hash) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
-            .bind(id)
-            .bind(monster_id)
-            .bind(string_at(profile, "label")?)
-            .bind(string_at(profile, "kind")?)
-            .bind(i64::from(profile.get("isPrimary").and_then(Value::as_bool).unwrap_or(false)))
-            .bind(profile.get("sortOrder").and_then(Value::as_i64).unwrap_or(0))
-            .bind(string_at(frequency, "code")?)
-            .bind(nullable_string_at(frequency, "other"))
-            .bind(string_at(profile, "organization")?)
-            .bind(string_at(profile, "diet")?)
-            .bind(string_at(profile, "quantityEncounter")?)
-            .bind(string_at(profile, "size")?)
-            .bind(scalar_string_at(profile, "morale")?)
-            .bind(string_at(profile, "treasure")?)
-            .bind(nullable_string_at(profile, "climateTerrainNotes"))
-            .bind(nullable_string_at(profile, "activityNotes"))
-            .bind(string_at(profile, "specialDefensesSummary").or_else(|_| string_at(statistics, "specialDefenses"))?)
-            .bind(string_at(profile, "magicProtectionSummary").or_else(|_| string_at(statistics, "magicResistance"))?)
-            .bind(serde_json::to_string(statistics).map_err(|_| invalid_document())?)
-            .bind(profile_json)
-            .execute(&mut **transaction)
-            .await?;
-        for (table, property) in [
-            ("profile_climates", "climates"),
-            ("profile_terrains", "terrains"),
-            ("profile_activity_periods", "activityPeriods"),
-        ] {
-            let entries = profile
-                .get(property)
-                .and_then(Value::as_array)
-                .ok_or_else(invalid_document)?;
-            for entry in entries {
-                let query = match table {
-                    "profile_climates" => {
-                        "INSERT INTO profile_climates (profile_id, code, other_text) VALUES (?, ?, ?)"
-                    }
-                    "profile_terrains" => {
-                        "INSERT INTO profile_terrains (profile_id, code, other_text) VALUES (?, ?, ?)"
-                    }
-                    _ => {
-                        "INSERT INTO profile_activity_periods (profile_id, code, other_text) VALUES (?, ?, ?)"
-                    }
-                };
-                sqlx::query(query)
-                    .bind(id)
-                    .bind(string_at(entry, "code")?)
-                    .bind(nullable_string_at(entry, "other"))
-                    .execute(&mut **transaction)
-                    .await?;
-            }
-        }
-    }
-    Ok(())
-}
-
-fn string_at<'a>(value: &'a Value, key: &str) -> AppResult<&'a str> {
-    value
-        .get(key)
-        .and_then(Value::as_str)
-        .ok_or_else(invalid_document)
-}
-
-fn scalar_string_at(value: &Value, key: &str) -> AppResult<String> {
-    value
-        .get(key)
-        .filter(|value| value.is_string() || value.is_number())
-        .map(|value| {
-            value
-                .as_str()
-                .map(str::to_owned)
-                .unwrap_or_else(|| value.to_string())
-        })
-        .ok_or_else(invalid_document)
-}
-
-fn nullable_string_at(value: &Value, key: &str) -> Option<String> {
-    value.get(key).and_then(Value::as_str).map(str::to_owned)
-}
-
 fn invalid_document() -> AppError {
     AppError::new(
         "MONSTER_DOCUMENT_INVALID",
-        "A ficha contém dados fora do contrato AD&D.",
+        "A ficha contém dados incompatíveis com o contrato do sistema selecionado.",
     )
 }
+
 fn validate_name(value: &str) -> AppResult<String> {
     let name = value.trim();
     if name.is_empty() || name.chars().count() > 120 {
@@ -855,6 +1244,7 @@ fn stage_monster_image(
 fn monster_image_path(id: &str) -> String {
     format!("{}/main.webp", monster_directory_path(id))
 }
+
 fn monster_directory_path(id: &str) -> String {
     format!("images/monsters/{id}")
 }
@@ -960,27 +1350,393 @@ fn not_found() -> AppError {
 
 #[cfg(test)]
 mod tests {
+    use std::path::Path;
+
     use serde_json::Value;
+    use sqlx::{
+        SqlitePool,
+        sqlite::{SqliteConnectOptions, SqlitePoolOptions},
+    };
     use time::OffsetDateTime;
 
-    use super::format_time;
-    use crate::monster_validation::validate_add2e;
+    use super::{MonsterListQuery, format_time, list_monster_page, validate_monster_list_query};
+    use crate::monster_validation::validate_monster as validate_with_registry;
+
+    fn validate_monster(document: &Value) -> crate::error::AppResult<()> {
+        validate_with_registry(crate::system_registry::registry(), document)
+    }
+
+    #[path = "../../../../tests/fixtures/systems/fixture_system/native/mod.rs"]
+    mod fixture_native;
+
+    struct TestDataDir(std::path::PathBuf);
+
+    impl TestDataDir {
+        fn new() -> Self {
+            let path = std::env::temp_dir().join(format!("bmd-fase9-{}", uuid::Uuid::new_v4()));
+            std::fs::create_dir_all(&path).unwrap();
+            Self(path)
+        }
+    }
+
+    impl Drop for TestDataDir {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    #[tokio::test]
+    async fn injected_fixture_uses_real_create_update_lifecycle_import_and_list_without_profiles() {
+        let data_dir = TestDataDir::new();
+        let state = crate::database::AppState::with_registry(
+            data_dir.0.clone(),
+            fixture_native::registry(),
+        );
+        let pool = state.pool().await.unwrap();
+        assert!(crate::system_registry::registry().get("fixture_system").is_none());
+        assert_eq!(
+            sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM systems WHERE code = 'fixture_system' AND enabled = 1")
+                .fetch_one(&pool)
+                .await
+                .unwrap(),
+            1,
+            "AppState startup must synchronize the injected registry"
+        );
+
+        let library_id = "70000000-0000-4000-8000-000000000001";
+        sqlx::query("INSERT INTO libraries (id, system_code, name, sort_name, created_at, updated_at) VALUES (?, 'fixture_system', 'Fixture Library', 'fixture library', '2026-12-04T00:00:00Z', '2026-12-04T00:00:00Z')")
+            .bind(library_id)
+            .execute(&pool)
+            .await
+            .unwrap();
+
+        let created = super::create_monster(
+            &state,
+            library_id.to_owned(),
+            serde_json::json!({"systemCode":"fixture_system", "name":"Criatura de Teste", "rating":7, "notes":"texto", "tags":["alpha"]}),
+            None,
+        )
+        .await
+        .unwrap();
+        assert!(created.document.get("profiles").is_none());
+        let saved: String = sqlx::query_scalar("SELECT document_json FROM monsters WHERE id = ?")
+            .bind(created.document["id"].as_str().unwrap())
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        let saved: Value = serde_json::from_str(&saved).unwrap();
+        assert!(saved.get("profiles").is_none());
+        assert_eq!(
+            sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM monster_index WHERE monster_id = ?")
+                .bind(created.document["id"].as_str().unwrap())
+                .fetch_one(&pool)
+                .await
+                .unwrap(),
+            1
+        );
+        assert_eq!(
+            sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM monster_facets WHERE monster_id = ? AND facet_key = 'tag' AND facet_value = 'alpha'")
+                .bind(created.document["id"].as_str().unwrap())
+                .fetch_one(&pool)
+                .await
+                .unwrap(),
+            1
+        );
+
+        let mut request = super::MonsterListQuery {
+            library_id: library_id.to_owned(),
+            status: "all".to_owned(),
+            search: String::new(),
+            facets: [("tag".to_owned(), vec!["alpha".to_owned()])].into(),
+            favorite_only: false,
+            sort_direction: "asc".to_owned(),
+            page: 0,
+            page_size: 100,
+        };
+        let page = list_monster_page(&pool, &data_dir.0, &request).await.unwrap();
+        assert_eq!(page.total, 1);
+        assert_eq!(page.items[0].name, "Criatura de Teste");
+        request.facets.clear();
+        request.search = "alpha".into();
+        assert_eq!(list_monster_page(&pool, &data_dir.0, &request).await.unwrap().total, 1);
+
+        let mut changed = created.document.clone();
+        changed["rating"] = serde_json::json!(8);
+        changed["notes"] = serde_json::json!("texto atualizado");
+        changed["tags"] = serde_json::json!(["beta"]);
+        let updated = super::update_monster(
+            &state,
+            created.document["id"].as_str().unwrap().to_owned(),
+            changed,
+            None,
+            false,
+            1,
+        )
+        .await
+        .unwrap();
+        assert!(updated.document.get("profiles").is_none());
+        assert_eq!(updated.document["rating"], 8);
+        assert_eq!(
+            sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM monster_facets WHERE monster_id = ? AND facet_key = 'tag' AND facet_value = 'beta'")
+                .bind(updated.document["id"].as_str().unwrap())
+                .fetch_one(&pool)
+                .await
+                .unwrap(),
+            1
+        );
+        let archived = super::set_monster_archived(
+            &state,
+            updated.document["id"].as_str().unwrap().to_owned(),
+            true,
+            2,
+        )
+        .await
+        .unwrap();
+        assert_eq!(archived.document["status"], "archived");
+        assert!(archived.document.get("profiles").is_none());
+
+        let imported = super::portable_import_batch_service(
+            &state,
+            Some(library_id.to_owned()),
+            None,
+            "fixture_system".to_owned(),
+            None,
+            vec![super::PortableImportRecord {
+                document: serde_json::from_str(include_str!(
+                    "../../tests/fixtures/systems/fixture_system/fixtures/portable-import-document.json"
+                ))
+                .unwrap(),
+                image_data_url: None,
+            }],
+        )
+        .await
+        .unwrap();
+        let imported_document = &imported.monsters[0].document;
+        assert!(imported_document.get("profiles").is_none());
+        request.search.clear();
+        request.facets = [("tag".to_owned(), vec!["alpha".to_owned()])].into();
+        assert_eq!(list_monster_page(&pool, &data_dir.0, &request).await.unwrap().total, 1);
+        request.facets.clear();
+        request.search = "via pacote".into();
+        assert_eq!(list_monster_page(&pool, &data_dir.0, &request).await.unwrap().total, 1);
+
+        pool.close().await;
+    }
 
     #[test]
     fn complete_fixture_survives_json_round_trip() {
         let fixture: Value =
-            serde_json::from_str(include_str!("../../fixtures/add2e/valid-monster.json")).unwrap();
+            serde_json::from_str(include_str!("../../systems/add2e/fixtures/valid-monster.json")).unwrap();
         let serialized = serde_json::to_string(&fixture).unwrap();
         let loaded: Value = serde_json::from_str(&serialized).unwrap();
         assert_eq!(loaded, fixture);
-        assert!(validate_add2e(&loaded).is_ok());
+        assert!(validate_monster(&loaded).is_ok());
     }
 
     #[test]
     fn generated_timestamps_match_the_versioned_schema_precision() {
         let mut fixture: Value =
-            serde_json::from_str(include_str!("../../fixtures/add2e/valid-monster.json")).unwrap();
+            serde_json::from_str(include_str!("../../systems/add2e/fixtures/valid-monster.json")).unwrap();
         fixture["updatedAt"] = serde_json::json!(format_time(OffsetDateTime::now_utc()).unwrap());
-        assert!(validate_add2e(&fixture).is_ok());
+        assert!(validate_monster(&fixture).is_ok());
+    }
+
+    async fn query_test_pool() -> SqlitePool {
+        let pool = SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect_with(
+                SqliteConnectOptions::new()
+                    .filename(":memory:")
+                    .foreign_keys(true),
+            )
+            .await
+            .unwrap();
+        sqlx::migrate!("./migrations").run(&pool).await.unwrap();
+        let library_id = "60000000-0000-4000-8000-000000000001";
+        sqlx::query("INSERT INTO libraries (id, system_code, name, sort_name, created_at, updated_at) VALUES (?, 'add2e', 'Query Test', 'query test', '2026-12-01T00:00:00Z', '2026-12-01T00:00:00Z')")
+            .bind(library_id)
+            .execute(&pool)
+            .await
+            .unwrap();
+
+        for (id, name, status, terrain, activity) in [
+            (
+                "60000000-0000-4000-8000-000000000011",
+                "Dragão Azul",
+                "active",
+                "forest",
+                "day",
+            ),
+            (
+                "60000000-0000-4000-8000-000000000012",
+                "Goblin",
+                "archived",
+                "desert",
+                "night",
+            ),
+            (
+                "60000000-0000-4000-8000-000000000013",
+                "Dragão Azul",
+                "active",
+                "forest",
+                "night",
+            ),
+        ] {
+            let mut document: Value =
+                serde_json::from_str(include_str!("../../systems/add2e/fixtures/valid-monster.json"))
+                    .unwrap();
+            document["id"] = serde_json::json!(id);
+            document["libraryId"] = serde_json::json!(library_id);
+            document["name"] = serde_json::json!(name);
+            document["status"] = serde_json::json!(status);
+            document["rowVersion"] = serde_json::json!(1);
+            document["profiles"][0]["terrains"][0]["code"] = serde_json::json!(terrain);
+            document["profiles"][0]["activityPeriods"][0]["code"] = serde_json::json!(activity);
+            let sort_name = crate::monster_projection::normalize_search(name);
+            let archived_at = (status == "archived").then_some("2026-12-02T00:00:00Z");
+            sqlx::query("INSERT INTO monsters (id, library_id, name, sort_name, status, archived_at, schema_key, schema_version, document_json, content_hash, created_at, updated_at, row_version) VALUES (?, ?, ?, ?, ?, ?, 'add2e.monster', 1, ?, ?, '2026-12-01T00:00:00Z', '2026-12-02T00:00:00Z', 1)")
+                .bind(id)
+                .bind(library_id)
+                .bind(name)
+                .bind(&sort_name)
+                .bind(status)
+                .bind(archived_at)
+                .bind(document.to_string())
+                .bind("a".repeat(64))
+                .execute(&pool)
+                .await
+                .unwrap();
+            sqlx::query("INSERT INTO monster_index (monster_id, secondary_label, search_text) VALUES (?, NULL, ?)")
+                .bind(id)
+                .bind(format!("{} {}", sort_name, activity))
+                .execute(&pool)
+                .await
+                .unwrap();
+            for (key, value) in [("terrain", terrain), ("activity_period", activity)] {
+                sqlx::query("INSERT INTO monster_facets (monster_id, facet_key, facet_value) VALUES (?, ?, ?)")
+                    .bind(id)
+                    .bind(key)
+                    .bind(value)
+                    .execute(&pool)
+                    .await
+                    .unwrap();
+            }
+        }
+        sqlx::query("INSERT INTO monster_user_state (monster_id, favorite) VALUES ('60000000-0000-4000-8000-000000000013', 1)")
+            .execute(&pool)
+            .await
+            .unwrap();
+        pool
+    }
+
+    fn query() -> MonsterListQuery {
+        MonsterListQuery {
+            library_id: "60000000-0000-4000-8000-000000000001".into(),
+            status: "all".into(),
+            search: String::new(),
+            facets: Default::default(),
+            favorite_only: false,
+            sort_direction: "asc".into(),
+            page: 0,
+            page_size: 100,
+        }
+    }
+
+    #[tokio::test]
+    async fn monster_query_applies_search_facets_favorites_status_stable_sort_and_total_before_pagination()
+     {
+        let pool = query_test_pool().await;
+        let mut request = query();
+        request.search = "  DRAGÃO   AZUL ".into();
+        let page = list_monster_page(&pool, Path::new(""), &request)
+            .await
+            .unwrap();
+        assert_eq!(page.total, 2);
+        assert_eq!(page.items[0].id, "60000000-0000-4000-8000-000000000011");
+        assert_eq!(page.items[1].id, "60000000-0000-4000-8000-000000000013");
+
+        request.search.clear();
+        request
+            .facets
+            .insert("terrain".into(), vec!["forest".into(), "desert".into()]);
+        request
+            .facets
+            .insert("activity_period".into(), vec!["night".into()]);
+        let page = list_monster_page(&pool, Path::new(""), &request)
+            .await
+            .unwrap();
+        assert_eq!(
+            page.total, 2,
+            "OR within terrain values and AND across facet keys"
+        );
+        assert!(
+            page.items
+                .iter()
+                .all(|item| item.facets["activity_period"].contains(&"night".into()))
+        );
+
+        request.facets.clear();
+        request.favorite_only = true;
+        let page = list_monster_page(&pool, Path::new(""), &request)
+            .await
+            .unwrap();
+        assert_eq!(page.total, 1);
+        assert_eq!(page.items[0].id, "60000000-0000-4000-8000-000000000013");
+
+        request.favorite_only = false;
+        request.status = "archived".into();
+        assert_eq!(
+            list_monster_page(&pool, Path::new(""), &request)
+                .await
+                .unwrap()
+                .total,
+            1
+        );
+        request.status = "all".into();
+        request.page_size = 1;
+        request.page = 1;
+        let page = list_monster_page(&pool, Path::new(""), &request)
+            .await
+            .unwrap();
+        assert_eq!(page.total, 3);
+        assert_eq!(page.items.len(), 1);
+        assert_eq!(page.items[0].id, "60000000-0000-4000-8000-000000000013");
+        request.sort_direction = "desc".into();
+        request.page = 0;
+        assert_eq!(
+            list_monster_page(&pool, Path::new(""), &request)
+                .await
+                .unwrap()
+                .items[0]
+                .name,
+            "Goblin"
+        );
+    }
+
+    #[test]
+    fn monster_query_rejects_invalid_pages_sizes_and_sort_direction() {
+        let mut request = query();
+        request.page = -1;
+        assert_eq!(
+            validate_monster_list_query(&request).unwrap_err().code,
+            "MONSTER_PAGE_INVALID"
+        );
+        request.page = 0;
+        request.page_size = 0;
+        assert_eq!(
+            validate_monster_list_query(&request).unwrap_err().code,
+            "MONSTER_PAGE_SIZE_INVALID"
+        );
+        request.page_size = 101;
+        assert_eq!(
+            validate_monster_list_query(&request).unwrap_err().code,
+            "MONSTER_PAGE_SIZE_INVALID"
+        );
+        request.page_size = 1;
+        request.sort_direction = "random".into();
+        assert_eq!(
+            validate_monster_list_query(&request).unwrap_err().code,
+            "MONSTER_SORT_INVALID"
+        );
     }
 }

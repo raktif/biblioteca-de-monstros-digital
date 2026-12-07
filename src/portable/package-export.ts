@@ -1,14 +1,17 @@
-import { zip } from 'fflate';
+import { unzipSync, zip } from 'fflate';
 import type { Library } from '../infrastructure/libraries';
 import { getMonster, listMonsters, type MonsterRecord } from '../infrastructure/monsters';
 import { listLibraries } from '../infrastructure/libraries';
-import { buildManifest } from './manifest';
-import { mapLibrary, mapMonster } from './mappers';
-import type { PortableImageRef, PortableManifest } from './types';
+import { SystemRegistry } from '../core/systems/registry';
+import { registeredSystems } from '../generated/system-registry';
+import { validatePortableV2Manifest, validatePortableV2Monster, validatePortableV2Library } from '../generated/ajv-portable-validators';
+import { inspectZipDirectory } from './zip-directory';
+import type { PortableImageRef } from './types';
 
-type FileEntry = { path: string; role: PortableManifest['files'][number]['role']; mediaType: string; bytes: Uint8Array };
+type FileEntry = { path: string; role: 'library-data' | 'monster-data' | 'library-image' | 'monster-image'; mediaType: string; bytes: Uint8Array };
 export type ExportProgress = { completed: number; total: number; currentMonsterName: string | null; message: string };
 type ProgressCallback = (progress: ExportProgress) => void;
+const registry = new SystemRegistry(registeredSystems);
 
 function encodeJson(value: unknown): Uint8Array {
   return new TextEncoder().encode(`${JSON.stringify(value, null, 2)}\n`);
@@ -34,72 +37,101 @@ function slug(value: string): string {
   return value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'monstro';
 }
 
-function extension(mediaType: string): string { return mediaType === 'image/jpeg' ? 'jpg' : mediaType.slice('image/'.length); }
-
 async function sha256(bytes: Uint8Array): Promise<string> {
   const digest = await crypto.subtle.digest('SHA-256', new Uint8Array(bytes).buffer);
   return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, '0')).join('');
 }
 
-async function packageBytes(kind: 'library' | 'monster', systemCode: Library['systemCode'], entries: FileEntry[], monsters: MonsterRecord[], libraryCount: number, onProgress?: ProgressCallback): Promise<Uint8Array> {
+async function packageBytes(kind: 'library' | 'monster', systemCode: Library['systemCode'], schemaKey: string, schemaVersion: number, moduleVersion: string, entries: FileEntry[], monsters: MonsterRecord[], libraryCount: number, onProgress?: ProgressCallback): Promise<Uint8Array> {
+  entries.sort((a, b) => a.path < b.path ? -1 : a.path > b.path ? 1 : 0);
   const files = await Promise.all(entries.map(async (entry) => ({ path: entry.path, role: entry.role, mediaType: entry.mediaType, size: entry.bytes.length, sha256: await sha256(entry.bytes) })));
-  const manifest = buildManifest({ packageKind: kind, systemCode, schemaKey: `${systemCode}.monster`, schemaVersion: 1, exportedAt: new Date().toISOString(), generatorVersion: '1.0.0', libraries: libraryCount, monsters: monsters.length, activeMonsters: monsters.filter((item) => item.document.status === 'active').length, archivedMonsters: monsters.filter((item) => item.document.status === 'archived').length, images: entries.filter((item) => item.role.endsWith('-image')).length, files });
+  const manifest = { format: 'biblioteca-de-monstros-digital.package', formatVersion: 2, kind: 'package-manifest', packageKind: kind, systemCode, schemaKey, schemaVersion, moduleVersion, exportedAt: new Date().toISOString(), generator: { name: 'Biblioteca de Monstros Digital', version: '1.0.0' }, counts: { libraries: libraryCount, monsters: monsters.length, activeMonsters: monsters.filter((item) => item.document.status === 'active').length, archivedMonsters: monsters.filter((item) => item.document.status === 'archived').length, images: entries.filter((item) => item.role.endsWith('-image')).length, files: files.length }, totalUncompressedBytes: files.reduce((sum, item) => sum + item.size, 0), files };
+  if (!validatePortableV2Manifest(manifest)) throw new Error('PACKAGE_EXPORT_VALIDATION_FAILED: manifesto v2 invÃ¡lido.');
   const zipFiles: Record<string, Uint8Array> = { 'manifest.json': encodeJson(manifest) };
-  for (const entry of entries) zipFiles[entry.path] = entry.bytes;
+  for (const entry of entries) {
+    if (zipFiles[entry.path] !== undefined) throw new Error(`PACKAGE_PATH_CONFLICT: ${entry.path}`);
+    zipFiles[entry.path] = entry.bytes;
+  }
   onProgress?.({ completed: monsters.length, total: monsters.length, currentMonsterName: null, message: 'Compactando pacote' });
-  return new Promise((resolve, reject) => zip(zipFiles, { level: 6 }, (error, bytes) => error ? reject(error) : resolve(bytes)));
+  const packed = await new Promise<Uint8Array>((resolve, reject) => zip(zipFiles, { level: 6 }, (error, bytes) => error ? reject(error) : resolve(bytes)));
+  const reopened = unzipSync(packed);
+  const verifiedDirectory = inspectZipDirectory(packed);
+  const mismatches = entries.filter((entry) => !reopened[entry.path]?.every((byte, index) => byte === entry.bytes[index])).map((entry) => entry.path);
+  if (verifiedDirectory[0]?.path !== 'manifest.json' || verifiedDirectory.some((entry) => entry.directory) || !reopened['manifest.json'] || mismatches.length) throw new Error(`PACKAGE_EXPORT_VALIDATION_FAILED: ${JSON.stringify({ firstEntry: verifiedDirectory[0]?.path, directories: verifiedDirectory.filter((entry) => entry.directory).map((entry) => entry.path), mismatches })}`);
+  return packed;
 }
 
-async function portableMonsterFiles(records: MonsterRecord[], onProgress?: ProgressCallback): Promise<FileEntry[]> {
+async function portableMonsterFiles(records: MonsterRecord[], packageKind: 'library' | 'monster', module: Awaited<ReturnType<SystemRegistry['load']>>, onProgress?: ProgressCallback): Promise<FileEntry[]> {
   const entries: FileEntry[] = [];
+  if (!module.descriptor.portable.readFormatVersions.includes(2)) throw new Error('PACKAGE_FORMAT_UNSUPPORTED: sistema nÃ£o lÃª v2.');
   for (const [index, record] of records.entries()) {
     onProgress?.({ completed: index, total: records.length, currentMonsterName: record.document.name, message: 'Preparando ficha' });
     if (record.document.image && !record.imageDataUrl) throw new Error(`A imagem de “${record.document.name}” não pôde ser lida para exportação.`);
     const image = record.imageDataUrl ? parseDataUrl(record.imageDataUrl) : null;
-    const imagePath = image ? `images/monsters/${String(index + 1).padStart(6, '0')}.${extension(image.mediaType)}` : 'images/monster/main.webp';
-    const envelope = mapMonster(record.document, imagePath);
     const number = String(index + 1).padStart(6, '0');
-    entries.push({ path: `monsters/${number}--${slug(record.document.name)}.monster.json`, role: 'monster-data', mediaType: 'application/json', bytes: encodeJson(envelope) });
+    const imagePath = image ? (packageKind === 'monster' ? 'images/monster/main.webp' : `images/monsters/${number}.webp`) : 'images/monster/main.webp';
+    const validation = module.validateDocument(record.document);
+    if (!validation.valid) throw new Error(`PACKAGE_EXPORT_FAILED: ${record.document.name} ${validation.issues.map((issue) => issue.path).join(',')}`);
+    const document = record.document.schemaVersion === module.descriptor.monster.currentSchemaVersion ? record.document : module.migrateDocument(record.document, record.document.schemaVersion);
+    const envelope = module.portable.exportMonster(document as never, imagePath) as { monster?: { image?: PortableImageRef | null } };
+    if (!validatePortableV2Monster(envelope)) throw new Error(`PACKAGE_EXPORT_VALIDATION_FAILED: codec ${module.descriptor.code} produziu envelope v2 invÃ¡lido.`);
+    const codecValidation = module.portable.validatePortable(envelope, 2);
+    if (!codecValidation.valid) throw new Error(`PACKAGE_EXPORT_VALIDATION_FAILED: ${codecValidation.issues.map((issue) => issue.path).join(',')}`);
+    entries.push({ path: packageKind === 'monster' ? 'monster.json' : `monsters/${number}.monster.json`, role: 'monster-data', mediaType: 'application/json', bytes: encodeJson(envelope) });
     if (record.imageDataUrl) {
       if (!image) throw new Error('A imagem do monstro não pôde ser preparada para exportação.');
       const dimensions = record.document.image ? { width: record.document.image.width, height: record.document.image.height } : await imageDimensions(record.imageDataUrl);
-      const reference: PortableImageRef = { path: imagePath, mediaType: image.mediaType as PortableImageRef['mediaType'], ...dimensions };
-      envelope.monster.image = reference;
+      if (image.mediaType !== 'image/webp') throw new Error(`PACKAGE_IMAGE_INVALID: ${record.document.name} nÃ£o estÃ¡ normalizada para WebP.`);
+      const reference: PortableImageRef = { path: imagePath, mediaType: 'image/webp', ...dimensions };
+      envelope.monster!.image = reference;
+      if (!validatePortableV2Monster(envelope)) throw new Error(`PACKAGE_EXPORT_VALIDATION_FAILED: envelope v2 invÃ¡lido para ${record.document.name}.`);
       entries[entries.length - 1].bytes = encodeJson(envelope);
-      entries.push({ path: imagePath, role: 'monster-image', mediaType: image.mediaType, bytes: image.bytes });
+      entries.push({ path: imagePath, role: 'monster-image', mediaType: 'image/webp', bytes: image.bytes });
     }
     onProgress?.({ completed: index + 1, total: records.length, currentMonsterName: record.document.name, message: 'Ficha preparada' });
   }
   return entries;
 }
 
+export async function buildMonsterPackageFromRecord(record: MonsterRecord, registryOverride?: SystemRegistry, onProgress?: ProgressCallback): Promise<Uint8Array> {
+  if (record.document.status === 'trashed') throw new Error('PACKAGE_STATUS_NOT_EXPORTABLE');
+  const module = await (registryOverride ?? registry).load(record.document.systemCode);
+  const entries = await portableMonsterFiles([record], 'monster', module, onProgress);
+  return packageBytes('monster', record.document.systemCode, module.descriptor.monster.schemaKey, module.descriptor.monster.currentSchemaVersion, module.descriptor.moduleVersion, entries, [record], 0, onProgress);
+}
+
 export async function buildMonsterPackage(monsterId: string, onProgress?: ProgressCallback): Promise<Uint8Array> {
-  const record = await getMonster(monsterId);
-  const entries = await portableMonsterFiles([record], onProgress);
-  return packageBytes('monster', record.document.systemCode, entries, [record], 0, onProgress);
+  return buildMonsterPackageFromRecord(await getMonster(monsterId), registry, onProgress);
 }
 
 export async function buildLibraryPackage(library: Library, onProgress?: ProgressCallback): Promise<Uint8Array> {
   const [active, archived] = await Promise.all([listMonsters(library.id, 'active'), listMonsters(library.id, 'archived')]);
-  const summaries = [...active, ...archived];
+  const sortName = (name: string) => name.trim().normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLocaleLowerCase('en-US').replace(/\s+/g, ' ');
+  const summaries = [...active, ...archived].sort((a, b) => {
+    const left = sortName(a.name); const right = sortName(b.name);
+    return (left < right ? -1 : left > right ? 1 : 0) || (a.createdAt ?? '').localeCompare(b.createdAt ?? '') || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+  });
   const records: MonsterRecord[] = [];
   for (const [index, summary] of summaries.entries()) {
     onProgress?.({ completed: index, total: summaries.length, currentMonsterName: summary.name, message: 'Lendo ficha' });
     records.push(await getMonster(summary.id));
   }
   const entries: FileEntry[] = [];
-  const portableLibrary = mapLibrary(library);
+  const module = await registry.load(library.systemCode);
+  const imageRef: PortableImageRef | null = null;
+  const portableLibrary: Record<string, unknown> = { format: 'biblioteca-de-monstros-digital.library', formatVersion: 2, kind: 'library', systemCode: module.descriptor.code, schemaKey: module.descriptor.monster.schemaKey, schemaVersion: module.descriptor.monster.currentSchemaVersion, library: { name: library.name, image: imageRef, monsters: records.map((_, index) => `monsters/${String(index + 1).padStart(6, '0')}.monster.json`) } };
   if (library.imageDataUrl) {
     const image = parseDataUrl(library.imageDataUrl);
     const dimensions = await imageDimensions(library.imageDataUrl);
-    const imagePath = `images/library/cover.${extension(image.mediaType)}`;
-    const reference: PortableImageRef = { path: imagePath, mediaType: image.mediaType as PortableImageRef['mediaType'], ...dimensions };
-    portableLibrary.library.image = reference;
-    entries.push({ path: imagePath, role: 'library-image', mediaType: image.mediaType, bytes: image.bytes });
+    const imagePath = 'images/library/cover.webp';
+    if (image.mediaType !== 'image/webp') throw new Error('PACKAGE_IMAGE_INVALID: capa nÃ£o estÃ¡ normalizada para WebP.');
+    (portableLibrary.library as Record<string, unknown>).image = { path: imagePath, mediaType: 'image/webp', ...dimensions };
+    entries.push({ path: imagePath, role: 'library-image', mediaType: 'image/webp', bytes: image.bytes });
   }
+  if (!validatePortableV2Library(portableLibrary)) throw new Error('PACKAGE_EXPORT_VALIDATION_FAILED: biblioteca v2 invÃ¡lida.');
   entries.push({ path: 'library.json', role: 'library-data', mediaType: 'application/json', bytes: encodeJson(portableLibrary) });
-  entries.push(...await portableMonsterFiles(records, onProgress));
-  return packageBytes('library', library.systemCode, entries, records, 1, onProgress);
+  entries.push(...await portableMonsterFiles(records, 'library', module, onProgress));
+  return packageBytes('library', library.systemCode, module.descriptor.monster.schemaKey, module.descriptor.monster.currentSchemaVersion, module.descriptor.moduleVersion, entries, records, 1, onProgress);
 }
 
 type SaveFilePicker = (options: { suggestedName: string; types: Array<{ description: string; accept: Record<string, string[]> }> }) => Promise<{ name: string; createWritable: () => Promise<{ write: (data: Uint8Array) => Promise<void>; close: () => Promise<void> }> }>;
