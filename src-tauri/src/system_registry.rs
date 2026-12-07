@@ -76,12 +76,34 @@ mod tests {
     }
 
     #[test]
-    fn injected_registry_resolves_three_modules_without_fixed_cardinality() {
+    fn injected_registry_resolves_fixture_without_fixed_cardinality() {
         let mut modules = SYSTEM_MODULES.to_vec();
         modules.push(&THIRD_MODULE);
+        let module_codes = modules
+            .iter()
+            .map(|module| module.descriptor().code)
+            .collect::<HashSet<_>>();
+        assert_eq!(
+            module_codes.len(),
+            modules.len(),
+            "injected system codes must be unique"
+        );
+        let expected_count = modules.len();
         let modules = Box::leak(modules.into_boxed_slice());
         let injected = SystemRegistry::new(modules);
-        assert_eq!(injected.iter().count(), 3);
+        assert_eq!(
+            injected.iter().count(),
+            expected_count,
+            "registry must expose every injected module"
+        );
+        assert_eq!(
+            injected
+                .require("third_test_system")
+                .unwrap()
+                .descriptor()
+                .code,
+            "third_test_system"
+        );
         for module in modules.iter() {
             assert_eq!(
                 injected
