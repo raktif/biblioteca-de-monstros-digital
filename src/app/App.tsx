@@ -19,6 +19,7 @@ import { OperationProgressDialog } from './OperationProgressDialog';
 import { registeredSystems } from '../generated/system-registry';
 import { SystemRegistry } from '../core/systems/registry';
 import type { CoreMonsterDocument, RpgSystemModule } from '../core/systems/system-module';
+import type { RegisteredSystem } from '../core/systems/registry';
 import { initializeFavorites, removeFavoritesAfterDelete, setFavoriteStatus } from '../core/preferences/favorites';
 import { readColorMode, writeColorMode, type ColorMode } from '../core/preferences/app-preferences';
 import { FavoriteStar } from '../core/components/FavoriteStar';
@@ -27,10 +28,10 @@ import './app.css';
 type Page = 'libraries' | 'trash' | 'detail';
 type PortableImportMode = 'library' | 'monster';
 type Draft = { name: string; systemCode: SystemCode; imageDataUrl: string | null; cropX: number; cropY: number; removeImage: boolean };
-const systemRegistry = new SystemRegistry(registeredSystems);
-function emptyDraft(): Draft { return { name: '', systemCode: systemRegistry.list()[0]?.code ?? '', imageDataUrl: null, cropX: 50, cropY: 50, removeImage: false }; }
+function emptyDraft(defaultSystemCode: SystemCode): Draft { return { name: '', systemCode: defaultSystemCode, imageDataUrl: null, cropX: 50, cropY: 50, removeImage: false }; }
 
-function App() {
+function App({ systems = registeredSystems }: { systems?: readonly RegisteredSystem[] }) {
+  const systemRegistry = useMemo(() => new SystemRegistry(systems), [systems]);
   const [runtime, setRuntime] = useState<RuntimeInfo | null>(null);
   const [libraries, setLibraries] = useState<Library[]>([]);
   const [trash, setTrash] = useState<Library[]>([]);
@@ -50,7 +51,7 @@ function App() {
   const [monsterDelete, setMonsterDelete] = useState<MonsterSummary | null>(null);
   const [monsterDeleteName, setMonsterDeleteName] = useState('');
   const [editing, setEditing] = useState<Library | null | false>(false);
-  const [draft, setDraft] = useState<Draft>(emptyDraft);
+  const [draft, setDraft] = useState<Draft>(() => emptyDraft(systemRegistry.list()[0]?.code ?? ''));
   const [busy, setBusy] = useState(true);
   const [readOnly, setReadOnly] = useState(false);
   const [recoveryFailure, setRecoveryFailure] = useState<RuntimeInfo['projectionFailure']>(null);
@@ -111,7 +112,7 @@ function App() {
     return () => { alive = false; };
   }, [refresh]);
 
-  const beginCreate = () => { setDraft(emptyDraft()); setEditing(null); setError(''); };
+  const beginCreate = () => { setDraft(emptyDraft(systemRegistry.list()[0]?.code ?? '')); setEditing(null); setError(''); };
   const beginEdit = (item: Library) => {
     setDraft({ name: item.name, systemCode: item.systemCode, imageDataUrl: null, cropX: item.cropX, cropY: item.cropY, removeImage: false });
     setEditing(item); setError('');
@@ -199,7 +200,7 @@ function App() {
 
   async function refreshMonsterRows(libraryId: string, status: MonsterStatus) {
     const requestId = ++monsterListRequest.current;
-    const result = await queryMonsters({ libraryId, status, page: 0, pageSize: 100 });
+    const result = await queryMonsters({ libraryId, status, page: 0, pageSize: 100 }, systemRegistry);
     if (requestId === monsterListRequest.current) { setMonsterRows(result.items); setMonsterTotal(result.total); }
     return result.items;
   }
@@ -207,10 +208,10 @@ function App() {
   const queryMonsterRows = useCallback(async (query: MonsterListQuery) => {
     const requestId = ++monsterListRequest.current;
     try {
-      const result = await queryMonsters(query);
+      const result = await queryMonsters(query, systemRegistry);
       if (requestId === monsterListRequest.current) { setMonsterRows(result.items); setMonsterTotal(result.total); }
     } catch (reason) { if (requestId === monsterListRequest.current) setError(errorMessage(reason)); }
-  }, []);
+  }, [systemRegistry]);
 
   async function openLibrary(item: Library) {
     setSelected(item); setPage('detail'); setMonsterRows([]); setMonsterRecord(null); setMonsterEditor(false); setMonsterDraft(null); setMonsterStatusView('active'); setMonsterError('');
@@ -255,7 +256,7 @@ function App() {
     try {
       const saved = monsterEditor
         ? await updateMonster(monsterEditor.document.id, document, imageDataUrl, removeImage, monsterEditor.document.rowVersion ?? 1)
-        : await createMonster(selected.id, document, imageDataUrl);
+        : await createMonster(selected.id, document, imageDataUrl, systemRegistry);
       setMonsterEditor(false); setMonsterDraft(null); setMonsterRecord(saved); setMonsterStatusView(saved.document.status);
       await refreshMonsterRows(selected.id, saved.document.status);
       setNotice(monsterEditor ? 'Ficha atualizada.' : 'Monstro cadastrado.');

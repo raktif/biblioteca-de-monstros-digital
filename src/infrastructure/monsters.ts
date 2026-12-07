@@ -89,8 +89,8 @@ function getBrowserLibrary(id: string, fallbackSystem: string): { systemCode: st
   return { systemCode: fallbackSystem, deletedAt: null };
 }
 
-async function summary(item: StoredMonster): Promise<MonsterSummary> {
-  const module = await registry.load(item.document.systemCode);
+async function summary(item: StoredMonster, systems: SystemRegistry): Promise<MonsterSummary> {
+  const module = await systems.load(item.document.systemCode);
   const projection = module.project(item.document);
   return {
     id: item.document.id,
@@ -123,12 +123,12 @@ function compareName(left: MonsterSummary, right: MonsterSummary, direction: 'as
   return byName || left.createdAt.localeCompare(right.createdAt) || left.id.localeCompare(right.id);
 }
 
-export async function queryMonsters(input: MonsterListQuery): Promise<MonsterPage> {
+export async function queryMonsters(input: MonsterListQuery, systems: SystemRegistry = registry): Promise<MonsterPage> {
   const query = { search: '', facets: {}, favoriteOnly: false, sortDirection: 'asc' as const, page: 0, pageSize: 100, ...input };
   if (isTauri()) return invoke<MonsterPage>('monster_list', { query });
   const all = await Promise.all(readBrowserMonsters()
     .filter((item) => item.document.libraryId === query.libraryId && (query.status === 'all' || item.document.status === query.status))
-    .map(summary));
+    .map((item) => summary(item, systems)));
   const needle = normalizeSearch(query.search);
   const filtered = all.filter((row) => (!needle || normalizeSearch([row.name, row.secondaryLabel ?? '', ...(row.searchText ?? [])].join(' ')).includes(needle))
     && (!query.favoriteOnly || row.favorite)
@@ -158,8 +158,8 @@ export async function getMonster(id: string): Promise<MonsterRecord> {
   return { document: structuredClone(item.document), imageDataUrl: item.imageDataUrl };
 }
 
-export async function createMonster(libraryId: string, document: MonsterInput, imageDataUrl: string | null): Promise<MonsterRecord> {
-  const module = await registry.load(document.systemCode);
+export async function createMonster(libraryId: string, document: MonsterInput, imageDataUrl: string | null, systems: SystemRegistry = registry): Promise<MonsterRecord> {
+  const module = await systems.load(document.systemCode);
   const validation = module.validateDocument(document);
   if (!validation.valid) throw { code: 'MONSTER_SCHEMA_INVALID', message: validation.issues.map((issue) => issue.message).join('\n') };
   if (isTauri()) return invoke<MonsterRecord>('monster_create', { libraryId, document, imageDataUrl });

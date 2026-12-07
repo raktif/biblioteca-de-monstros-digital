@@ -312,9 +312,21 @@ async fn create_monster(
         .and_then(Value::as_str)
         .ok_or_else(invalid_document)?
         .to_owned();
-    let system_module = ensure_library_system(state.registry(), &pool, &library_id, &system_code).await?;
+    let system_module =
+        ensure_library_system(state.registry(), &pool, &library_id, &system_code).await?;
     let id = Uuid::new_v4().to_string();
     let now = format_time(OffsetDateTime::now_utc())?;
+    if document.get("schemaKey").is_some() || document.get("schemaVersion").is_some() {
+        document["id"] = json!(id);
+        document["libraryId"] = json!(library_id);
+        document["status"] = json!("active");
+        document["image"] = Value::Null;
+        document["contentHash"] = json!("0".repeat(64));
+        document["createdAt"] = json!(now);
+        document["updatedAt"] = json!(now);
+        document["rowVersion"] = json!(1);
+        document = state.registry().migrate_to_current(document)?;
+    }
     let name = validate_name(
         document
             .get("name")
@@ -326,6 +338,7 @@ async fn create_monster(
         .as_deref()
         .map(NormalizedLibraryImage::from_data_url)
         .transpose()?;
+    set_current_schema_header(&mut document, system_module.descriptor());
     set_common_fields(
         &mut document,
         &id,
@@ -378,12 +391,12 @@ async fn create_monster(
         .execute(&mut *transaction)
         .await?;
     write_projection(&mut transaction, &id, &projection).await?;
-    if let Some(change) = staged.as_mut() {
-        if let Err(error) = change.apply() {
-            let _ = transaction.rollback().await;
-            change.rollback();
-            return Err(error);
-        }
+    if let Some(change) = staged.as_mut()
+        && let Err(error) = change.apply()
+    {
+        let _ = transaction.rollback().await;
+        change.rollback();
+        return Err(error);
     }
     if let Err(error) = transaction.commit().await {
         if let Some(change) = staged.as_mut() {
@@ -438,14 +451,12 @@ async fn portable_import_batch_service(
         ));
     }
     let pool = state.writable_pool().await?;
-    let module = state.registry()
-        .require(&system_code)
-        .map_err(|_| {
-            AppError::new(
-                "PACKAGE_SYSTEM_UNAVAILABLE",
-                "O mÃ³dulo do sistema nÃ£o estÃ¡ disponÃ­vel.",
-            )
-        })?;
+    let module = state.registry().require(&system_code).map_err(|_| {
+        AppError::new(
+            "PACKAGE_SYSTEM_UNAVAILABLE",
+            "O módulo do sistema não está disponível.",
+        )
+    })?;
     let mut staged = Vec::<StagedImageChange>::new();
     let mut new_library: Option<(String, String, String, Option<NormalizedLibraryImage>)> = None;
     let library_id = if let Some(id) = library_id {
@@ -457,7 +468,7 @@ async fn portable_import_batch_service(
         let Some(row) = row else {
             return Err(AppError::new(
                 "LIBRARY_NOT_FOUND",
-                "A biblioteca de destino nÃ£o estÃ¡ disponÃ­vel.",
+                "A biblioteca de destino não está disponível.",
             ));
         };
         let destination: String = sqlx::Row::try_get(&row, "system_code")?;
@@ -536,6 +547,15 @@ async fn portable_import_batch_service(
             .transpose()
         {
             Ok(value) => value,
+            Err(error) => {
+                for change in &mut staged {
+                    change.rollback();
+                }
+                return Err(error);
+            }
+        };
+        document = match state.registry().migrate_to_current(document) {
+            Ok(document) => document,
             Err(error) => {
                 for change in &mut staged {
                     change.rollback();
@@ -755,7 +775,9 @@ async fn update_monster(
             "O sistema da ficha nÃ£o pode ser alterado.",
         ));
     }
-    let system_module = ensure_library_system(state.registry(), &pool, &library_id, &system_code).await?;
+    let system_module =
+        ensure_library_system(state.registry(), &pool, &library_id, &system_code).await?;
+    document = state.registry().migrate_to_current(document)?;
     let name = validate_name(
         document
             .get("name")
@@ -860,10 +882,23 @@ async fn update_monster(
                     .and_then(Value::as_i64)
             })
     };
+    if previous["schemaVersion"].as_u64().is_some_and(|version| {
+        version < u64::from(system_module.descriptor().current_schema_version)
+    }) {
+        backup_before_document_schema_migration(
+            &pool,
+            state.app_data_dir(),
+            previous["schemaVersion"].as_u64().unwrap_or_default() as u32,
+            system_module.descriptor().current_schema_version,
+        )
+        .await?;
+    }
     let mut transaction = pool.begin().await?;
-    let updated = sqlx::query("UPDATE monsters SET name = ?, sort_name = ?, document_json = ?, image_path = ?, thumbnail_path = ?, image_hash = ?, image_width = ?, image_height = ?, content_hash = ?, updated_at = ?, row_version = row_version + 1 WHERE id = ? AND status <> 'trashed' AND row_version = ?")
+    let updated = sqlx::query("UPDATE monsters SET name = ?, sort_name = ?, schema_key = ?, schema_version = ?, document_json = ?, image_path = ?, thumbnail_path = ?, image_hash = ?, image_width = ?, image_height = ?, content_hash = ?, updated_at = ?, row_version = row_version + 1 WHERE id = ? AND status <> 'trashed' AND row_version = ?")
         .bind(&name)
         .bind(normalize_sort_name(&name))
+        .bind(document.get("schemaKey").and_then(Value::as_str).ok_or_else(invalid_document)?)
+        .bind(document.get("schemaVersion").and_then(Value::as_i64).ok_or_else(invalid_document)?)
         .bind(document_json)
         .bind(&image_path)
         .bind(image_path.as_ref().map(|path| path.replace("main.webp", "thumb.webp")))
@@ -881,12 +916,12 @@ async fn update_monster(
         return Err(conflict());
     }
     write_projection(&mut transaction, &id, &projection).await?;
-    if let Some(change) = staged.as_mut() {
-        if let Err(error) = change.apply() {
-            let _ = transaction.rollback().await;
-            change.rollback();
-            return Err(error);
-        }
+    if let Some(change) = staged.as_mut()
+        && let Err(error) = change.apply()
+    {
+        let _ = transaction.rollback().await;
+        change.rollback();
+        return Err(error);
     }
     if let Err(error) = transaction.commit().await {
         if let Some(change) = staged.as_mut() {
@@ -898,6 +933,33 @@ async fn update_monster(
         change.finish();
     }
     get_by_id(&pool, state.app_data_dir(), &id).await
+}
+
+async fn backup_before_document_schema_migration(
+    pool: &sqlx::SqlitePool,
+    app_data_dir: &Path,
+    from_version: u32,
+    to_version: u32,
+) -> AppResult<()> {
+    let database_dir = app_data_dir.join("data");
+    let database_path = database_dir.join("library.db");
+    // Retain each full-state snapshot. Unique versioned names never overwrite a prior backup
+    // and later migrations capture the database as it exists immediately before that change.
+    let backup_path = database_dir.join(format!(
+        "library.db.backup-before-migration-v{from_version}-to-v{to_version}-{}.sqlite",
+        Uuid::new_v4()
+    ));
+    let escaped_path = backup_path.to_string_lossy().replace('\'', "''");
+    sqlx::query(AssertSqlSafe(format!("VACUUM INTO '{escaped_path}'")))
+        .execute(pool)
+        .await?;
+    if !database_path.exists() || !backup_path.exists() {
+        return Err(AppError::internal(
+            "DB_MIGRATION_BACKUP_FAILED",
+            "O backup anterior à atualização do schema não foi criado.",
+        ));
+    }
+    Ok(())
 }
 
 #[tauri::command]
@@ -1115,6 +1177,7 @@ fn parse_document(serialized: &str) -> AppResult<Value> {
     })
 }
 
+#[allow(clippy::too_many_arguments)] // Agrupa campos administrativos usados pelos três fluxos de gravação.
 fn set_common_fields(
     document: &mut Value,
     id: &str,
@@ -1126,6 +1189,7 @@ fn set_common_fields(
     created_at: &str,
     updated_at: &str,
 ) -> AppResult<()> {
+    validate_schema_header(document, descriptor)?;
     let object = document.as_object_mut().ok_or_else(|| {
         AppError::new(
             "MONSTER_DOCUMENT_INVALID",
@@ -1135,15 +1199,36 @@ fn set_common_fields(
     object.insert("id".into(), json!(id));
     object.insert("libraryId".into(), json!(library_id));
     object.insert("systemCode".into(), json!(system_code));
-    object.insert("schemaKey".into(), json!(descriptor.schema_key));
-    object.insert(
-        "schemaVersion".into(),
-        json!(descriptor.current_schema_version),
-    );
     object.insert("status".into(), json!(status));
     object.insert("createdAt".into(), json!(created_at));
     object.insert("updatedAt".into(), json!(updated_at));
     object.insert("rowVersion".into(), json!(row_version));
+    Ok(())
+}
+
+fn set_current_schema_header(document: &mut Value, descriptor: &crate::systems::SystemDescriptor) {
+    document["schemaKey"] = json!(descriptor.schema_key);
+    document["schemaVersion"] = json!(descriptor.current_schema_version);
+}
+
+fn validate_schema_header(
+    document: &Value,
+    descriptor: &crate::systems::SystemDescriptor,
+) -> AppResult<()> {
+    let schema_key = document.get("schemaKey").and_then(Value::as_str);
+    let schema_version = document
+        .get("schemaVersion")
+        .and_then(Value::as_u64)
+        .and_then(|version| u32::try_from(version).ok());
+    if schema_key != Some(descriptor.schema_key)
+        || !schema_version
+            .is_some_and(|version| descriptor.supported_schema_versions.contains(&version))
+    {
+        return Err(AppError::new(
+            "MONSTER_SCHEMA_INVALID",
+            "O cabeçalho schemaKey/schemaVersion não corresponde a uma versão suportada do documento.",
+        ));
+    }
     Ok(())
 }
 
@@ -1385,6 +1470,40 @@ mod tests {
         }
     }
 
+    fn versioned_migration_backups(data_dir: &Path) -> Vec<std::path::PathBuf> {
+        std::fs::read_dir(data_dir.join("data"))
+            .unwrap()
+            .flatten()
+            .map(|entry| entry.path())
+            .filter(|path| {
+                path.file_name()
+                    .and_then(|name| name.to_str())
+                    .is_some_and(|name| name.starts_with("library.db.backup-before-migration-v"))
+            })
+            .collect()
+    }
+
+    async fn restored_documents(path: &Path) -> Vec<(String, String)> {
+        let backup = SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect_with(
+                SqliteConnectOptions::new()
+                    .filename(path)
+                    .read_only(true)
+                    .foreign_keys(true),
+            )
+            .await
+            .unwrap();
+        let documents = sqlx::query_as::<_, (String, String)>(
+            "SELECT id, document_json FROM monsters ORDER BY id",
+        )
+        .fetch_all(&backup)
+        .await
+        .unwrap();
+        backup.close().await;
+        documents
+    }
+
     #[tokio::test]
     async fn injected_fixture_uses_real_create_update_lifecycle_import_and_list_without_profiles() {
         let data_dir = TestDataDir::new();
@@ -1393,12 +1512,18 @@ mod tests {
             fixture_native::registry(),
         );
         let pool = state.pool().await.unwrap();
-        assert!(crate::system_registry::registry().get("fixture_system").is_none());
+        assert!(
+            crate::system_registry::registry()
+                .get("fixture_system")
+                .is_none()
+        );
         assert_eq!(
-            sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM systems WHERE code = 'fixture_system' AND enabled = 1")
-                .fetch_one(&pool)
-                .await
-                .unwrap(),
+            sqlx::query_scalar::<_, i64>(
+                "SELECT COUNT(*) FROM systems WHERE code = 'fixture_system' AND enabled = 1"
+            )
+            .fetch_one(&pool)
+            .await
+            .unwrap(),
             1,
             "AppState startup must synchronize the injected registry"
         );
@@ -1409,22 +1534,61 @@ mod tests {
             .execute(&pool)
             .await
             .unwrap();
+        let stale_backup_path = data_dir.0.join("data/library.db.backup-before-migration");
+        sqlx::query("VACUUM INTO ?")
+            .bind(stale_backup_path.to_string_lossy().as_ref())
+            .execute(&pool)
+            .await
+            .unwrap();
+        let valid_stale_backup_documents = restored_documents(&stale_backup_path).await;
+        assert!(valid_stale_backup_documents.is_empty());
 
         let created = super::create_monster(
             &state,
             library_id.to_owned(),
-            serde_json::json!({"systemCode":"fixture_system", "name":"Criatura de Teste", "rating":7, "notes":"texto", "tags":["alpha"]}),
+            serde_json::json!({"systemCode":"fixture_system", "schemaKey":"fixture_system.monster", "schemaVersion":1, "name":"Criatura de Teste", "rating":7, "notes":"texto", "tags":["alpha"]}),
             None,
         )
         .await
         .unwrap();
+        assert_eq!(created.document["schemaVersion"], 2);
+        assert_eq!(created.document["migrationMarker"], "migrated-v1-to-v2");
         assert!(created.document.get("profiles").is_none());
-        let saved: String = sqlx::query_scalar("SELECT document_json FROM monsters WHERE id = ?")
-            .bind(created.document["id"].as_str().unwrap())
-            .fetch_one(&pool)
-            .await
-            .unwrap();
+        let before_rejected_create: i64 =
+            sqlx::query_scalar("SELECT COUNT(*) FROM monsters WHERE library_id = ?")
+                .bind(library_id)
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        let rejected = super::create_monster(
+            &state,
+            library_id.to_owned(),
+            serde_json::json!({"systemCode":"fixture_system", "schemaKey":"fixture_system.monster", "schemaVersion":1, "name":"Falha de Migração", "rating":101, "notes":"não deve persistir", "tags":["alpha"]}),
+            None,
+        ).await.unwrap_err();
+        assert_eq!(rejected.code, "MONSTER_SCHEMA_INVALID");
+        assert_eq!(
+            sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM monsters WHERE library_id = ?")
+                .bind(library_id)
+                .fetch_one(&pool)
+                .await
+                .unwrap(),
+            before_rejected_create,
+            "failed migration/validation must leave SQL data untouched"
+        );
+        let (saved, sql_schema_version): (String, i64) =
+            sqlx::query_as("SELECT document_json, schema_version FROM monsters WHERE id = ?")
+                .bind(created.document["id"].as_str().unwrap())
+                .fetch_one(&pool)
+                .await
+                .unwrap();
         let saved: Value = serde_json::from_str(&saved).unwrap();
+        assert_eq!(sql_schema_version, 2);
+        assert_eq!(
+            saved["schemaVersion"], 2,
+            "SQL header must match document_json after migration"
+        );
+        assert_eq!(saved["migrationMarker"], "migrated-v1-to-v2");
         assert!(saved.get("profiles").is_none());
         assert_eq!(
             sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM monster_index WHERE monster_id = ?")
@@ -1453,14 +1617,208 @@ mod tests {
             page: 0,
             page_size: 100,
         };
-        let page = list_monster_page(&pool, &data_dir.0, &request).await.unwrap();
+        let page = list_monster_page(&pool, &data_dir.0, &request)
+            .await
+            .unwrap();
         assert_eq!(page.total, 1);
         assert_eq!(page.items[0].name, "Criatura de Teste");
         request.facets.clear();
         request.search = "alpha".into();
-        assert_eq!(list_monster_page(&pool, &data_dir.0, &request).await.unwrap().total, 1);
+        assert_eq!(
+            list_monster_page(&pool, &data_dir.0, &request)
+                .await
+                .unwrap()
+                .total,
+            1
+        );
 
-        let mut changed = created.document.clone();
+        // Older persisted documents remain at their declared version during projection repair.
+        // A normal edit is the explicit path that migrates and writes the new version.
+        let mut legacy = saved.clone();
+        legacy.as_object_mut().unwrap().remove("migrationMarker");
+        legacy["schemaVersion"] = serde_json::json!(1);
+        sqlx::query("UPDATE monsters SET schema_version = 1, document_json = ? WHERE id = ?")
+            .bind(legacy.to_string())
+            .bind(created.document["id"].as_str().unwrap())
+            .execute(&pool)
+            .await
+            .unwrap();
+        sqlx::query("DELETE FROM monster_index WHERE monster_id = ?")
+            .bind(created.document["id"].as_str().unwrap())
+            .execute(&pool)
+            .await
+            .unwrap();
+        sqlx::query("DELETE FROM monster_facets WHERE monster_id = ?")
+            .bind(created.document["id"].as_str().unwrap())
+            .execute(&pool)
+            .await
+            .unwrap();
+        assert!(
+            crate::monster_projection::retry(&pool, state.registry())
+                .await
+                .unwrap()
+        );
+        let (preserved_json, preserved_version): (String, i64) =
+            sqlx::query_as("SELECT document_json, schema_version FROM monsters WHERE id = ?")
+                .bind(created.document["id"].as_str().unwrap())
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        let preserved: Value = serde_json::from_str(&preserved_json).unwrap();
+        assert_eq!(preserved_version, 1);
+        assert_eq!(preserved["schemaVersion"], 1);
+        assert!(preserved.get("migrationMarker").is_none());
+        let expected_before_first_migration: Vec<(String, String)> =
+            sqlx::query_as("SELECT id, document_json FROM monsters ORDER BY id")
+                .fetch_all(&pool)
+                .await
+                .unwrap();
+        sqlx::query("CREATE TRIGGER fail_fixture_projection_update BEFORE UPDATE ON monster_index BEGIN SELECT RAISE(ABORT, 'forced projection failure'); END")
+            .execute(&pool).await.unwrap();
+        let mut rejected_edit = preserved.clone();
+        rejected_edit["notes"] = serde_json::json!("não deve persistir");
+        assert!(
+            super::update_monster(
+                &state,
+                created.document["id"].as_str().unwrap().to_owned(),
+                rejected_edit,
+                None,
+                false,
+                1
+            )
+            .await
+            .is_err()
+        );
+        let (rolled_back_json, rolled_back_version): (String, i64) =
+            sqlx::query_as("SELECT document_json, schema_version FROM monsters WHERE id = ?")
+                .bind(created.document["id"].as_str().unwrap())
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        let rolled_back: Value = serde_json::from_str(&rolled_back_json).unwrap();
+        assert_eq!(
+            rolled_back_version, 1,
+            "failed SQL projection write must roll back schema header"
+        );
+        assert_eq!(rolled_back["schemaVersion"], 1);
+        assert_eq!(rolled_back["notes"], preserved["notes"]);
+        assert!(rolled_back.get("migrationMarker").is_none());
+        let first_failed_migration_backups = versioned_migration_backups(&data_dir.0);
+        assert_eq!(first_failed_migration_backups.len(), 1);
+        assert_eq!(
+            restored_documents(&first_failed_migration_backups[0]).await,
+            expected_before_first_migration,
+            "snapshot from a failed update must still be a restorable full database image"
+        );
+        assert_eq!(
+            restored_documents(&stale_backup_path).await,
+            valid_stale_backup_documents,
+            "valid preexisting snapshot must remain unchanged"
+        );
+        sqlx::query("DROP TRIGGER fail_fixture_projection_update")
+            .execute(&pool)
+            .await
+            .unwrap();
+
+        let mut explicit_edit = preserved;
+        explicit_edit["notes"] = serde_json::json!("migração explícita");
+        let migrated = super::update_monster(
+            &state,
+            created.document["id"].as_str().unwrap().to_owned(),
+            explicit_edit,
+            None,
+            false,
+            1,
+        )
+        .await
+        .unwrap();
+        assert_eq!(migrated.document["schemaVersion"], 2);
+        assert_eq!(migrated.document["migrationMarker"], "migrated-v1-to-v2");
+        let sql_header: i64 =
+            sqlx::query_scalar("SELECT schema_version FROM monsters WHERE id = ?")
+                .bind(created.document["id"].as_str().unwrap())
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        assert_eq!(
+            sql_header,
+            migrated.document["schemaVersion"].as_i64().unwrap()
+        );
+        let first_successful_migration_backups = versioned_migration_backups(&data_dir.0);
+        assert_eq!(first_successful_migration_backups.len(), 2);
+        for backup in &first_successful_migration_backups {
+            assert_eq!(
+                restored_documents(backup).await,
+                expected_before_first_migration,
+                "each versioned snapshot must restore every document from its own pre-migration state"
+            );
+        }
+        assert_eq!(
+            restored_documents(&stale_backup_path).await,
+            valid_stale_backup_documents,
+            "later snapshot must not overwrite a valid older snapshot"
+        );
+
+        let second = super::create_monster(
+            &state,
+            library_id.to_owned(),
+            serde_json::json!({"systemCode":"fixture_system", "schemaKey":"fixture_system.monster", "schemaVersion":1, "name":"Segunda Ficha", "rating":6, "notes":"v1 before second migration", "tags":["beta"]}),
+            None,
+        ).await.unwrap();
+        assert_eq!(second.document["schemaVersion"], 2);
+        let mut second_legacy = second.document.clone();
+        second_legacy
+            .as_object_mut()
+            .unwrap()
+            .remove("migrationMarker");
+        second_legacy["schemaVersion"] = serde_json::json!(1);
+        sqlx::query("UPDATE monsters SET schema_version = 1, document_json = ? WHERE id = ?")
+            .bind(second_legacy.to_string())
+            .bind(second.document["id"].as_str().unwrap())
+            .execute(&pool)
+            .await
+            .unwrap();
+        let expected_before_second_migration: Vec<(String, String)> =
+            sqlx::query_as("SELECT id, document_json FROM monsters ORDER BY id")
+                .fetch_all(&pool)
+                .await
+                .unwrap();
+        assert_eq!(expected_before_second_migration.len(), 2);
+        let second_migrated = super::update_monster(
+            &state,
+            second.document["id"].as_str().unwrap().to_owned(),
+            second_legacy,
+            None,
+            false,
+            1,
+        )
+        .await
+        .unwrap();
+        assert_eq!(second_migrated.document["schemaVersion"], 2);
+        let all_backups = versioned_migration_backups(&data_dir.0);
+        assert_eq!(
+            all_backups.len(),
+            3,
+            "second migration adds a new snapshot without replacing earlier ones"
+        );
+        let mut restored_intermediate_state = false;
+        for backup in &all_backups {
+            if restored_documents(backup).await == expected_before_second_migration {
+                restored_intermediate_state = true;
+                break;
+            }
+        }
+        assert!(
+            restored_intermediate_state,
+            "a versioned snapshot must restore the complete intermediate state, including documents changed or created since the prior backup"
+        );
+        assert_eq!(
+            restored_documents(&stale_backup_path).await,
+            valid_stale_backup_documents,
+            "second migration must preserve the original valid snapshot"
+        );
+
+        let mut changed = migrated.document.clone();
         changed["rating"] = serde_json::json!(8);
         changed["notes"] = serde_json::json!("texto atualizado");
         changed["tags"] = serde_json::json!(["beta"]);
@@ -1470,7 +1828,7 @@ mod tests {
             changed,
             None,
             false,
-            1,
+            2,
         )
         .await
         .unwrap();
@@ -1488,12 +1846,54 @@ mod tests {
             &state,
             updated.document["id"].as_str().unwrap().to_owned(),
             true,
-            2,
+            3,
         )
         .await
         .unwrap();
         assert_eq!(archived.document["status"], "archived");
         assert!(archived.document.get("profiles").is_none());
+
+        let valid_batch_document: Value = serde_json::from_str(include_str!(
+            "../../tests/fixtures/systems/fixture_system/fixtures/portable-import-document.json"
+        ))
+        .unwrap();
+        let mut invalid_batch_document = valid_batch_document.clone();
+        invalid_batch_document["rating"] = serde_json::json!(101);
+        let before_failed_batch: i64 =
+            sqlx::query_scalar("SELECT COUNT(*) FROM monsters WHERE library_id = ?")
+                .bind(library_id)
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        let batch_error = super::portable_import_batch_service(
+            &state,
+            Some(library_id.to_owned()),
+            None,
+            "fixture_system".to_owned(),
+            None,
+            vec![
+                super::PortableImportRecord {
+                    document: valid_batch_document.clone(),
+                    image_data_url: None,
+                },
+                super::PortableImportRecord {
+                    document: invalid_batch_document,
+                    image_data_url: None,
+                },
+            ],
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(batch_error.code, "MONSTER_SCHEMA_INVALID");
+        assert_eq!(
+            sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM monsters WHERE library_id = ?")
+                .bind(library_id)
+                .fetch_one(&pool)
+                .await
+                .unwrap(),
+            before_failed_batch,
+            "a failed batch must not partially commit a prior successful v1-to-v2 migration"
+        );
 
         let imported = super::portable_import_batch_service(
             &state,
@@ -1502,31 +1902,44 @@ mod tests {
             "fixture_system".to_owned(),
             None,
             vec![super::PortableImportRecord {
-                document: serde_json::from_str(include_str!(
-                    "../../tests/fixtures/systems/fixture_system/fixtures/portable-import-document.json"
-                ))
-                .unwrap(),
+                document: valid_batch_document,
                 image_data_url: None,
             }],
         )
         .await
         .unwrap();
         let imported_document = &imported.monsters[0].document;
+        assert_eq!(imported_document["schemaVersion"], 2);
+        assert_eq!(imported_document["migrationMarker"], "migrated-v1-to-v2");
         assert!(imported_document.get("profiles").is_none());
         request.search.clear();
         request.facets = [("tag".to_owned(), vec!["alpha".to_owned()])].into();
-        assert_eq!(list_monster_page(&pool, &data_dir.0, &request).await.unwrap().total, 1);
+        assert_eq!(
+            list_monster_page(&pool, &data_dir.0, &request)
+                .await
+                .unwrap()
+                .total,
+            1
+        );
         request.facets.clear();
         request.search = "via pacote".into();
-        assert_eq!(list_monster_page(&pool, &data_dir.0, &request).await.unwrap().total, 1);
+        assert_eq!(
+            list_monster_page(&pool, &data_dir.0, &request)
+                .await
+                .unwrap()
+                .total,
+            1
+        );
 
         pool.close().await;
     }
 
     #[test]
     fn complete_fixture_survives_json_round_trip() {
-        let fixture: Value =
-            serde_json::from_str(include_str!("../../systems/add2e/fixtures/valid-monster.json")).unwrap();
+        let fixture: Value = serde_json::from_str(include_str!(
+            "../../systems/add2e/fixtures/valid-monster.json"
+        ))
+        .unwrap();
         let serialized = serde_json::to_string(&fixture).unwrap();
         let loaded: Value = serde_json::from_str(&serialized).unwrap();
         assert_eq!(loaded, fixture);
@@ -1535,8 +1948,10 @@ mod tests {
 
     #[test]
     fn generated_timestamps_match_the_versioned_schema_precision() {
-        let mut fixture: Value =
-            serde_json::from_str(include_str!("../../systems/add2e/fixtures/valid-monster.json")).unwrap();
+        let mut fixture: Value = serde_json::from_str(include_str!(
+            "../../systems/add2e/fixtures/valid-monster.json"
+        ))
+        .unwrap();
         fixture["updatedAt"] = serde_json::json!(format_time(OffsetDateTime::now_utc()).unwrap());
         assert!(validate_monster(&fixture).is_ok());
     }
@@ -1582,9 +1997,10 @@ mod tests {
                 "night",
             ),
         ] {
-            let mut document: Value =
-                serde_json::from_str(include_str!("../../systems/add2e/fixtures/valid-monster.json"))
-                    .unwrap();
+            let mut document: Value = serde_json::from_str(include_str!(
+                "../../systems/add2e/fixtures/valid-monster.json"
+            ))
+            .unwrap();
             document["id"] = serde_json::json!(id);
             document["libraryId"] = serde_json::json!(library_id);
             document["name"] = serde_json::json!(name);

@@ -234,18 +234,17 @@ impl StagedImageChange {
             new_image_placed: false,
             completed: false,
         };
-        if let Some(image) = image {
-            if let Err(error) = write_synced(&staged.staging_dir.join(main_name), &image.main_bytes)
+        if let Some(image) = image
+            && let Err(error) = write_synced(&staged.staging_dir.join(main_name), &image.main_bytes)
                 .and_then(|()| {
                     write_synced(
                         &staged.staging_dir.join(thumbnail_name),
                         &image.thumbnail_bytes,
                     )
                 })
-            {
-                staged.rollback();
-                return Err(error.into());
-            }
+        {
+            staged.rollback();
+            return Err(error);
         }
 
         Ok(staged)
@@ -288,29 +287,28 @@ impl StagedImageChange {
             }
         }
         self.restore_backup();
-        if let Err(error) = fs::remove_dir_all(&self.staging_dir) {
-            if error.kind() != std::io::ErrorKind::NotFound {
-                log::warn!(
-                    "Falha ao remover staging de imagem ({}): {}",
-                    self.staging_dir.display(),
-                    error.kind()
-                );
-            }
+        if let Err(error) = fs::remove_dir_all(&self.staging_dir)
+            && error.kind() != std::io::ErrorKind::NotFound
+        {
+            log::warn!(
+                "Falha ao remover staging de imagem ({}): {}",
+                self.staging_dir.display(),
+                error.kind()
+            );
         }
         self.completed = !self.new_image_placed && !self.old_image_moved;
     }
 
     pub fn finish(mut self) {
-        if self.old_image_moved {
-            if let Err(error) = fs::remove_dir_all(&self.backup_dir) {
-                if error.kind() != std::io::ErrorKind::NotFound {
-                    log::warn!(
-                        "Falha ao remover backup de capa ({}): {}",
-                        self.backup_dir.display(),
-                        error.kind()
-                    );
-                }
-            }
+        if self.old_image_moved
+            && let Err(error) = fs::remove_dir_all(&self.backup_dir)
+            && error.kind() != std::io::ErrorKind::NotFound
+        {
+            log::warn!(
+                "Falha ao remover backup de capa ({}): {}",
+                self.backup_dir.display(),
+                error.kind()
+            );
         }
         let _ = fs::remove_dir_all(&self.staging_dir);
         self.completed = true;
@@ -318,15 +316,15 @@ impl StagedImageChange {
 
     fn restore_backup(&mut self) {
         if self.old_image_moved {
-            if self.final_dir.exists() {
-                if let Err(error) = fs::remove_dir_all(&self.final_dir) {
-                    log::error!(
-                        "Falha ao preparar restauração de capa ({}): {}",
-                        self.final_dir.display(),
-                        error.kind()
-                    );
-                    return;
-                }
+            if self.final_dir.exists()
+                && let Err(error) = fs::remove_dir_all(&self.final_dir)
+            {
+                log::error!(
+                    "Falha ao preparar restauração de capa ({}): {}",
+                    self.final_dir.display(),
+                    error.kind()
+                );
+                return;
             }
             match fs::rename(&self.backup_dir, &self.final_dir) {
                 Ok(()) => self.old_image_moved = false,

@@ -43,7 +43,7 @@ async function writeOrCheck(files) {
     if (checkOnly) {
       let current = '';
       try { current = await readFile(path, 'utf8'); } catch { /* generated output is missing */ }
-      if (current !== content) {
+      if (current.replace(/\r\n/g, '\n') !== content) {
         console.error(`Validadores gerados desatualizados: ${relativeDisplay(path)}`);
         stale = true;
       }

@@ -19,6 +19,18 @@ use database::AppState;
 use serde::Serialize;
 use tauri::Manager;
 
+fn migration_backup_available(directory: &std::path::Path) -> bool {
+    std::fs::read_dir(directory).is_ok_and(|entries| {
+        entries.flatten().any(|entry| {
+            entry.file_type().is_ok_and(|kind| kind.is_file())
+                && entry
+                    .file_name()
+                    .to_string_lossy()
+                    .starts_with("library.db.backup-before-migration")
+        })
+    })
+}
+
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct RuntimeInfo {
@@ -35,9 +47,7 @@ async fn app_initialize(state: tauri::State<'_, AppState>) -> Result<RuntimeInfo
     let pool = state.pool().await?;
     let projection_status = monster_projection::status(&pool).await?;
     let backup_directory = state.app_data_dir().join("data");
-    let backup_available = backup_directory
-        .join("library.db.backup-before-migration")
-        .exists();
+    let backup_available = migration_backup_available(&backup_directory);
     Ok(RuntimeInfo {
         environment: "desktop",
         app_version: env!("CARGO_PKG_VERSION"),
@@ -65,7 +75,7 @@ async fn projection_backfill_retry(
     if !complete {
         return monster_projection::status(&pool).await;
     }
-    Ok(monster_projection::status(&pool).await?)
+    monster_projection::status(&pool).await
 }
 
 #[tauri::command]
@@ -73,10 +83,7 @@ async fn open_projection_backup_folder(
     state: tauri::State<'_, AppState>,
 ) -> Result<(), error::AppError> {
     let directory = state.app_data_dir().join("data");
-    if !directory
-        .join("library.db.backup-before-migration")
-        .exists()
-    {
+    if !migration_backup_available(&directory) {
         return Err(error::AppError::new(
             "MIGRATION_BACKUP_NOT_FOUND",
             "A pasta de backup anterior à migração não está disponível.",
@@ -130,14 +137,14 @@ pub fn run() {
                 let mut interval = tokio::time::interval_at(start, period);
                 loop {
                     interval.tick().await;
-                    if let Some(state) = app_handle.try_state::<AppState>() {
-                        if let Err(error) = state.run_maintenance().await {
-                            log::error!(
-                                "Manutenção local falhou: {} [{}]",
-                                error.code,
-                                error.correlation_id
-                            );
-                        }
+                    if let Some(state) = app_handle.try_state::<AppState>()
+                        && let Err(error) = state.run_maintenance().await
+                    {
+                        log::error!(
+                            "Manutenção local falhou: {} [{}]",
+                            error.code,
+                            error.correlation_id
+                        );
                     }
                 }
             });

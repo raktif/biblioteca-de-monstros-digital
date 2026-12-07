@@ -226,7 +226,7 @@ export async function generateRegistry({ systemsRoot = defaultSystemsRoot, outpu
   if (checkOnly) {
     let existing = '';
     try { existing = await readFile(outputPath, 'utf8'); } catch { /* generated output is missing */ }
-    if (existing !== generated) throw new Error('SYSTEM_REGISTRY_STALE: execute systems:generate.');
+    if (existing.replace(/\r\n/g, '\n') !== generated) throw new Error('SYSTEM_REGISTRY_STALE: execute systems:generate.');
     return { entries, changed: false };
   }
   await writeFile(outputPath, generated, 'utf8');

@@ -155,12 +155,12 @@ pub async fn library_create(
         return Err(error.into());
     }
 
-    if let Some(change) = file_change.as_mut() {
-        if let Err(error) = change.apply() {
-            let _ = transaction.rollback().await;
-            change.rollback();
-            return Err(error);
-        }
+    if let Some(change) = file_change.as_mut()
+        && let Err(error) = change.apply()
+    {
+        let _ = transaction.rollback().await;
+        change.rollback();
+        return Err(error);
     }
 
     if let Err(error) = transaction.commit().await {
@@ -177,6 +177,7 @@ pub async fn library_create(
 }
 
 #[tauri::command]
+#[allow(clippy::too_many_arguments)] // Parâmetros individuais preservam a interface IPC publicada.
 pub async fn library_update(
     state: tauri::State<'_, AppState>,
     id: String,
@@ -302,12 +303,12 @@ pub async fn library_update(
     };
     let _ = update;
 
-    if let Some(change) = file_change.as_mut() {
-        if let Err(error) = change.apply() {
-            let _ = transaction.rollback().await;
-            change.rollback();
-            return Err(error);
-        }
+    if let Some(change) = file_change.as_mut()
+        && let Err(error) = change.apply()
+    {
+        let _ = transaction.rollback().await;
+        change.rollback();
+        return Err(error);
     }
     if let Err(error) = transaction.commit().await {
         if let Some(change) = file_change.as_mut() {

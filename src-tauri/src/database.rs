@@ -403,8 +403,10 @@ mod tests {
             .execute(&pool)
             .await
             .unwrap();
-        let mut add2e: serde_json::Value =
-            serde_json::from_str(include_str!("../../systems/add2e/fixtures/valid-monster.json")).unwrap();
+        let mut add2e: serde_json::Value = serde_json::from_str(include_str!(
+            "../../systems/add2e/fixtures/valid-monster.json"
+        ))
+        .unwrap();
         add2e["libraryId"] = serde_json::json!(add2e_library);
         add2e["rowVersion"] = serde_json::json!(1);
         sqlx::query("INSERT INTO monsters (id, library_id, name, sort_name, status, schema_key, schema_version, document_json, content_hash, created_at, updated_at, row_version) VALUES (?, ?, ?, ?, 'active', 'add2e.monster', 1, ?, ?, ?, ?, 1)")
