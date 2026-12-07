@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { createLibrary, listLibraries } from '../../src/infrastructure/libraries.ts';
@@ -155,5 +156,25 @@ describe('importação dos pacotes de exemplo', () => {
     const exportedLibrary = await inspectPortableFile(new File([new Uint8Array(await buildLibraryPackage(library))], 'library.zip', { type: 'application/zip' }));
     expect([exportedMonster.inspection.packageKind, exportedMonster.inspection.monsterCount]).toEqual(['monster', 1]);
     expect([exportedLibrary.inspection.packageKind, exportedLibrary.inspection.monsterCount]).toEqual(['library', 1]);
+  });
+});
+
+describe('integridade das fixtures v1 publicadas', () => {
+  it('confere todos os ZIPs contra SHA256SUMS.txt', () => {
+    const names = [
+      'add2e-library-reference.zip', 'add2e-monster-reference.zip',
+      'shadowlords3e-library-reference.zip', 'shadowlords3e-monster-reference.zip',
+    ];
+    const expected = new Map(readFileSync(path.join(examples, 'SHA256SUMS.txt'), 'utf8')
+      .split(/\r?\n/).filter(Boolean).map((line) => {
+        const match = line.match(/^([a-f0-9]{64})\s+(.+)$/);
+        expect(match, `linha de hash inválida: ${line}`).not.toBeNull();
+        return [match[2], match[1]];
+      }));
+    expect([...expected.keys()].sort()).toEqual([...names].sort());
+    for (const name of names) {
+      const actual = createHash('sha256').update(readFileSync(path.join(examples, name))).digest('hex');
+      expect(actual, name).toBe(expected.get(name));
+    }
   });
 });
