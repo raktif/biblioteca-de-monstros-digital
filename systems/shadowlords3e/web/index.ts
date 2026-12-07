@@ -89,10 +89,18 @@ const portable: PortableCodec<ShadowlordsMonster> = {
 
 function project(document: ShadowlordsMonster) {
   const descriptors = document.descriptors;
+  const profiles = document.profiles;
+  const terrainCodes = profiles.flatMap((profile) => profile.terrains.map((terrain) => terrain.code));
+  const activityPeriodCodes = profiles.flatMap((profile) => profile.activityPeriods.map((period) => period.code));
+  const hasNonRustWhitespace = (value: string) => /\P{White_Space}/u.test(value);
   return {
     secondaryLabel: descriptors.join(' · ') || null,
-    searchText: [document.name, ...descriptors],
-    facets: [...new Set(document.profiles.flatMap((profile) => profile.terrains.map((terrain) => terrain.code)))].map((value) => ({ key: 'terrain', value })),
+    searchText: [document.name, ...descriptors, ...profiles.map((profile) => profile.label).filter(hasNonRustWhitespace)],
+    facets: [
+      ...[...new Set(terrainCodes)].map((value) => ({ key: 'terrain', value })),
+      ...[...new Set(activityPeriodCodes)].map((value) => ({ key: 'activity_period', value })),
+    ].sort((left, right) => (left.key < right.key ? -1 : left.key > right.key ? 1 : 0)
+      || (left.value < right.value ? -1 : left.value > right.value ? 1 : 0)),
   };
 }
 
