@@ -777,7 +777,7 @@ async fn update_monster(
         ));
     }
     let system_module =
-        ensure_library_system(state.registry(), &pool, &library_id, &system_code).await?;
+        ensure_monster_authority(state.registry(), &pool, &id, &library_id, &previous).await?;
     document = state.registry().migrate_to_current(document)?;
     let name = validate_name(
         document
@@ -1136,12 +1136,9 @@ async fn set_monster_archived(
         return Err(conflict());
     }
     let status = if archived { "archived" } else { "active" };
-    let document = update_document_state(
-        state.registry(),
-        parse_document(&row.document_json)?,
-        status,
-        row.row_version + 1,
-    )?;
+    let previous = parse_document(&row.document_json)?;
+    ensure_monster_authority(state.registry(), &pool, &id, &row.library_id, &previous).await?;
+    let document = update_document_state(state.registry(), previous, status, row.row_version + 1)?;
     let now = utc_now()?;
     let archived_at = if archived { Some(now.clone()) } else { None };
     let mut transaction = pool.begin().await?;
@@ -1183,12 +1180,10 @@ async fn move_monster_to_trash(
         return Err(conflict());
     }
     let previous_status = row.status.clone();
-    let document = update_document_state(
-        state.registry(),
-        parse_document(&row.document_json)?,
-        "trashed",
-        row.row_version + 1,
-    )?;
+    let previous = parse_document(&row.document_json)?;
+    ensure_monster_authority(state.registry(), &pool, &id, &row.library_id, &previous).await?;
+    let document =
+        update_document_state(state.registry(), previous, "trashed", row.row_version + 1)?;
     let now = OffsetDateTime::now_utc();
     let deleted_at = format_time(now)?;
     let purge_after = format_time(now + Duration::days(30))?;
@@ -1233,12 +1228,9 @@ async fn restore_monster(state: &AppState, id: String) -> AppResult<()> {
         ));
     }
     let status = row.previous_status.as_deref().unwrap_or("active");
-    let document = update_document_state(
-        state.registry(),
-        parse_document(&row.document_json)?,
-        status,
-        row.row_version + 1,
-    )?;
+    let previous = parse_document(&row.document_json)?;
+    ensure_monster_authority(state.registry(), &pool, &id, &row.library_id, &previous).await?;
+    let document = update_document_state(state.registry(), previous, status, row.row_version + 1)?;
     let archived_at = if status == "archived" {
         Some(now_text.clone())
     } else {
@@ -1267,6 +1259,14 @@ pub async fn monster_delete_permanently(
     id: String,
     confirmation_name: String,
 ) -> AppResult<()> {
+    delete_monster_permanently(&state, id, confirmation_name).await
+}
+
+async fn delete_monster_permanently(
+    state: &AppState,
+    id: String,
+    confirmation_name: String,
+) -> AppResult<()> {
     let pool = state.writable_pool().await?;
     let row = fetch_monster(&pool, &id, true).await?;
     if row.status != "trashed" {
@@ -1275,6 +1275,8 @@ pub async fn monster_delete_permanently(
             "Envie o monstro à lixeira antes de excluí-lo definitivamente.",
         ));
     }
+    let document = parse_document(&row.document_json)?;
+    ensure_monster_authority(state.registry(), &pool, &id, &row.library_id, &document).await?;
     let name = row.name.clone();
     if confirmation_name != name {
         return Err(AppError::new(
@@ -1428,23 +1430,56 @@ async fn ensure_library_system(
     id: &str,
     expected: &str,
 ) -> AppResult<&'static dyn MonsterSystemModule> {
-    let module = registry.require(expected)?;
-    let system: Option<String> =
-        sqlx::query_scalar("SELECT system_code FROM libraries WHERE id = ? AND deleted_at IS NULL")
-            .bind(id)
-            .fetch_optional(pool)
-            .await?;
-    match system.as_deref() {
-        Some(actual) if actual == expected => Ok(module),
-        Some(_) => Err(AppError::new(
+    let system: Option<(String, i64)> = sqlx::query_as(
+        "SELECT l.system_code, COALESCE(s.enabled, 0) FROM libraries l LEFT JOIN systems s ON s.code = l.system_code WHERE l.id = ? AND l.deleted_at IS NULL",
+    )
+    .bind(id)
+    .fetch_optional(pool)
+    .await?;
+    let (actual, enabled) = match system {
+        Some(system) => system,
+        None => {
+            return Err(AppError::new(
+                "LIBRARY_NOT_FOUND",
+                "Biblioteca nao encontrada ou na lixeira.",
+            ));
+        }
+    };
+    if enabled != 1 {
+        return Err(AppError::new(
+            "SYSTEM_NOT_INSTALLED",
+            "Sistema desta biblioteca indisponivel nesta instalacao.",
+        ));
+    }
+    if actual != expected {
+        return Err(AppError::new(
             "MONSTER_SYSTEM_MISMATCH",
             "O sistema da ficha precisa corresponder ao sistema da biblioteca.",
-        )),
-        None => Err(AppError::new(
-            "LIBRARY_NOT_FOUND",
-            "A biblioteca não foi encontrada ou está na lixeira.",
-        )),
+        ));
     }
+    registry.require(&actual)
+}
+
+async fn ensure_monster_authority(
+    registry: &crate::systems::SystemRegistry,
+    pool: &SqlitePool,
+    monster_id: &str,
+    library_id: &str,
+    document: &Value,
+) -> AppResult<&'static dyn MonsterSystemModule> {
+    if document.get("id").and_then(Value::as_str) != Some(monster_id)
+        || document.get("libraryId").and_then(Value::as_str) != Some(library_id)
+    {
+        return Err(AppError::new(
+            "MONSTER_SYSTEM_MISMATCH",
+            "A identidade da ficha nao corresponde ao registro armazenado.",
+        ));
+    }
+    let system_code = document
+        .get("systemCode")
+        .and_then(Value::as_str)
+        .ok_or_else(invalid_document)?;
+    ensure_library_system(registry, pool, library_id, system_code).await
 }
 
 fn invalid_document() -> AppError {
@@ -2218,6 +2253,133 @@ mod tests {
         );
 
         pool.close().await;
+    }
+
+    #[tokio::test]
+    async fn unavailable_library_parent_blocks_monster_mutations_even_with_installed_document_header()
+     {
+        let data_dir = TestDataDir::new();
+        let mut modules = crate::system_registry::SYSTEM_MODULES.to_vec();
+        modules.extend(fixture_native::MODULES);
+        let modules = Box::leak(modules.into_boxed_slice());
+        let registry = Box::leak(Box::new(crate::systems::SystemRegistry::new(modules)));
+        let state = crate::database::AppState::with_registry(data_dir.0.clone(), registry);
+        let pool = state.pool().await.unwrap();
+        let library_id = "70000000-0000-4000-8000-000000000099";
+        sqlx::query("INSERT INTO libraries (id, system_code, name, sort_name, created_at, updated_at) VALUES (?, 'fixture_system', 'Unavailable Library', 'unavailable library', '2026-12-04T00:00:00Z', '2026-12-04T00:00:00Z')")
+            .bind(library_id)
+            .execute(&pool)
+            .await
+            .unwrap();
+
+        let mut documents = Vec::new();
+        for index in 0..5 {
+            let created = super::create_monster(
+                &state,
+                library_id.to_owned(),
+                serde_json::json!({"systemCode":"fixture_system", "schemaKey":"fixture_system.monster", "schemaVersion":1, "name":format!("Unavailable {index}"), "rating":7, "notes":"preserve me", "tags":["alpha"]}),
+                None,
+            )
+            .await
+            .unwrap();
+            documents.push(created.document);
+        }
+
+        // Simulate legacy/corrupt persisted state: the SQL trigger is bypassed only
+        // in this test fixture, and the document header claims an installed system.
+        sqlx::query("DROP TRIGGER IF EXISTS trg_monster_document_matches_library_update")
+            .execute(&pool)
+            .await
+            .unwrap();
+        sqlx::query("UPDATE systems SET enabled = 0 WHERE code = 'fixture_system'")
+            .execute(&pool)
+            .await
+            .unwrap();
+        let mut saved_bytes = Vec::new();
+        for (index, mut document) in documents.into_iter().enumerate() {
+            let id = document["id"].as_str().unwrap().to_owned();
+            let status = if index >= 3 { "trashed" } else { "active" };
+            document["systemCode"] = serde_json::json!("add2e");
+            document["schemaKey"] = serde_json::json!("add2e.monster");
+            document["status"] = serde_json::json!(status);
+            let serialized = serde_json::to_string(&document).unwrap();
+            sqlx::query("UPDATE monsters SET status = ?, previous_status = ?, deleted_at = CASE WHEN ? = 'trashed' THEN '2026-12-05T00:00:00Z' ELSE NULL END, purge_after = CASE WHEN ? = 'trashed' THEN '2099-12-05T00:00:00Z' ELSE NULL END, document_json = ? WHERE id = ?")
+                .bind(status)
+                .bind(if status == "trashed" { Some("active") } else { None })
+                .bind(status)
+                .bind(status)
+                .bind(&serialized)
+                .bind(&id)
+                .execute(&pool)
+                .await
+                .unwrap();
+            saved_bytes.push((id, serialized));
+        }
+        let installed_system = state.registry().require("add2e");
+        assert!(
+            installed_system.is_ok(),
+            "the mismatched document header uses an installed module"
+        );
+
+        let rejected_update = super::update_monster(
+            &state,
+            saved_bytes[0].0.clone(),
+            serde_json::from_str(&saved_bytes[0].1).unwrap(),
+            None,
+            false,
+            1,
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(rejected_update.code, "SYSTEM_NOT_INSTALLED");
+
+        let rejected_archive =
+            super::set_monster_archived(&state, saved_bytes[1].0.clone(), true, 1)
+                .await
+                .unwrap_err();
+        assert_eq!(rejected_archive.code, "SYSTEM_NOT_INSTALLED");
+
+        let rejected_trash = super::move_monster_to_trash(&state, saved_bytes[2].0.clone(), 1)
+            .await
+            .unwrap_err();
+        assert_eq!(rejected_trash.code, "SYSTEM_NOT_INSTALLED");
+
+        let rejected_restore = super::restore_monster(&state, saved_bytes[3].0.clone())
+            .await
+            .unwrap_err();
+        assert_eq!(rejected_restore.code, "SYSTEM_NOT_INSTALLED");
+
+        let rejected_delete = super::delete_monster_permanently(
+            &state,
+            saved_bytes[4].0.clone(),
+            "Unavailable 4".to_owned(),
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(rejected_delete.code, "SYSTEM_NOT_INSTALLED");
+
+        for (id, expected_document) in saved_bytes {
+            let (status, version, document): (String, i64, String) = sqlx::query_as(
+                "SELECT status, row_version, document_json FROM monsters WHERE id = ?",
+            )
+            .bind(id)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+            assert_eq!(version, 1);
+            assert_eq!(
+                document, expected_document,
+                "document bytes must remain unchanged"
+            );
+            let expected_status = if serde_json::from_str::<Value>(&expected_document).unwrap()["status"]
+                == "trashed"
+            {
+                "trashed"
+            } else {
+                "active"
+            };
+            assert_eq!(status, expected_status);
+        }
     }
 
     #[test]

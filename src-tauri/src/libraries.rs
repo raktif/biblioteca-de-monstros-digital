@@ -207,6 +207,7 @@ pub async fn library_update(
     .fetch_optional(&pool)
     .await?
     .ok_or_else(not_found)?;
+    validate_system(&pool, &current.0).await?;
     if current.1 != expected_row_version {
         return Err(conflict());
     }
@@ -330,6 +331,7 @@ pub async fn library_move_to_trash(
     expected_row_version: i64,
 ) -> AppResult<()> {
     let pool = state.writable_pool().await?;
+    validate_library_system(&pool, &id).await?;
     let now = OffsetDateTime::now_utc();
     let deleted_at = format_time(now)?;
     let purge_after = format_time(now + Duration::days(30))?;
@@ -352,6 +354,7 @@ pub async fn library_move_to_trash(
 #[tauri::command]
 pub async fn library_restore(state: tauri::State<'_, AppState>, id: String) -> AppResult<()> {
     let pool = state.writable_pool().await?;
+    validate_library_system(&pool, &id).await?;
     let now = utc_now()?;
     let result = sqlx::query(
         "UPDATE libraries SET deleted_at = NULL, purge_after = NULL, updated_at = ?, row_version = row_version + 1 WHERE id = ? AND deleted_at IS NOT NULL AND purge_after > ?",
@@ -386,13 +389,14 @@ pub async fn library_delete_permanently(
     confirmation_name: String,
 ) -> AppResult<()> {
     let pool = state.writable_pool().await?;
-    let name = sqlx::query_scalar::<_, String>(
-        "SELECT name FROM libraries WHERE id = ? AND deleted_at IS NOT NULL",
+    let (name, system_code) = sqlx::query_as::<_, (String, String)>(
+        "SELECT name, system_code FROM libraries WHERE id = ? AND deleted_at IS NOT NULL",
     )
     .bind(&id)
     .fetch_optional(&pool)
     .await?
     .ok_or_else(not_found)?;
+    validate_system(&pool, &system_code).await?;
     if confirmation_name != name {
         return Err(AppError::new(
             "CONFIRMATION_NAME_MISMATCH",
@@ -441,13 +445,18 @@ pub async fn run_startup_maintenance(pool: &SqlitePool, app_data_dir: &Path) -> 
     }
 
     let expired = sqlx::query_scalar::<_, String>(
-        "SELECT id FROM libraries WHERE purge_after IS NOT NULL AND purge_after <= ?",
+        "SELECT l.id FROM libraries l
+         JOIN systems s ON s.code = l.system_code
+         WHERE l.purge_after IS NOT NULL AND l.purge_after <= ? AND s.enabled = 1",
     )
     .bind(format_time(now)?)
     .fetch_all(pool)
     .await?;
     let expired_monsters = sqlx::query_scalar::<_, String>(
-        "SELECT id FROM monsters WHERE status = 'trashed' AND purge_after <= ?",
+        "SELECT m.id FROM monsters m
+         JOIN libraries l ON l.id = m.library_id
+         JOIN systems s ON s.code = l.system_code
+         WHERE m.status = 'trashed' AND m.purge_after <= ? AND s.enabled = 1",
     )
     .bind(format_time(now)?)
     .fetch_all(pool)
@@ -664,6 +673,16 @@ async fn validate_system(pool: &SqlitePool, system_code: &str) -> AppResult<()> 
     }
 }
 
+async fn validate_library_system(pool: &SqlitePool, id: &str) -> AppResult<()> {
+    let system_code: Option<String> =
+        sqlx::query_scalar("SELECT system_code FROM libraries WHERE id = ?")
+            .bind(id)
+            .fetch_optional(pool)
+            .await?;
+    let system_code = system_code.ok_or_else(not_found)?;
+    validate_system(pool, &system_code).await
+}
+
 fn validate_name(name: String) -> AppResult<String> {
     let name = name.trim().to_owned();
     let length = name.chars().count();
@@ -730,8 +749,9 @@ mod tests {
     };
 
     use base64::{Engine as _, engine::general_purpose::STANDARD};
+    use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};
 
-    use super::{LibraryRow, normalize_sort_name, to_dto, validate_name};
+    use super::{LibraryRow, normalize_sort_name, to_dto, validate_library_system, validate_name};
 
     #[test]
     fn library_name_trims_and_enforces_character_count() {
@@ -781,6 +801,92 @@ mod tests {
         );
         assert_eq!((dto.crop_x, dto.crop_y), (20.0, 80.0));
         fs::remove_dir_all(root).unwrap();
+    }
+
+    #[tokio::test]
+    async fn library_mutation_guard_rejects_disabled_systems_but_keeps_available_ones() {
+        let pool = SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect_with(
+                SqliteConnectOptions::new()
+                    .filename(":memory:")
+                    .foreign_keys(true),
+            )
+            .await
+            .unwrap();
+        sqlx::migrate!("./migrations").run(&pool).await.unwrap();
+
+        sqlx::query("INSERT INTO systems (code, display_name, module_version, current_schema_key, current_schema_version, enabled, manifest_hash, last_seen_at) VALUES ('fixture_system', 'Fixture System', '1.0.0', 'fixture_system.monster', 1, 0, 'fixture', '2026-12-04T00:00:00Z')")
+            .execute(&pool)
+            .await
+            .unwrap();
+        sqlx::query("INSERT INTO system_schema_versions (system_code, entity_kind, schema_key, schema_version, is_current) VALUES ('fixture_system', 'monster', 'fixture_system.monster', 1, 1)")
+            .execute(&pool)
+            .await
+            .unwrap();
+        sqlx::query("INSERT INTO libraries (id, system_code, name, sort_name, created_at, updated_at) VALUES ('unavailable-library', 'fixture_system', 'Unavailable', 'unavailable', '2026-12-04T00:00:00Z', '2026-12-04T00:00:00Z')")
+            .execute(&pool)
+            .await
+            .unwrap();
+        sqlx::query("INSERT INTO libraries (id, system_code, name, sort_name, created_at, updated_at) VALUES ('available-library', 'add2e', 'Available', 'available', '2026-12-04T00:00:00Z', '2026-12-04T00:00:00Z')")
+            .execute(&pool)
+            .await
+            .unwrap();
+
+        let unavailable = validate_library_system(&pool, "unavailable-library")
+            .await
+            .unwrap_err();
+        assert_eq!(unavailable.code, "SYSTEM_NOT_FOUND");
+        assert!(
+            validate_library_system(&pool, "available-library")
+                .await
+                .is_ok()
+        );
+    }
+
+    #[tokio::test]
+    async fn startup_purge_preserves_expired_library_when_its_system_is_unavailable() {
+        let pool = SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect_with(
+                SqliteConnectOptions::new()
+                    .filename(":memory:")
+                    .foreign_keys(true),
+            )
+            .await
+            .unwrap();
+        sqlx::migrate!("./migrations").run(&pool).await.unwrap();
+        sqlx::query("INSERT INTO app_meta (key, value) VALUES ('last_purge_at', '1970-01-01T00:00:00Z') ON CONFLICT(key) DO UPDATE SET value = excluded.value")
+            .execute(&pool)
+            .await
+            .unwrap();
+        sqlx::query("INSERT INTO systems (code, display_name, module_version, current_schema_key, current_schema_version, enabled, manifest_hash, last_seen_at) VALUES ('fixture_system', 'Fixture System', '1.0.0', 'fixture_system.monster', 1, 0, 'fixture', '2026-12-04T00:00:00Z')")
+            .execute(&pool)
+            .await
+            .unwrap();
+        sqlx::query("INSERT INTO libraries (id, system_code, name, sort_name, deleted_at, purge_after, created_at, updated_at) VALUES ('expired-unavailable-library', 'fixture_system', 'Expired Unavailable', 'expired unavailable', '2000-01-01T00:00:00Z', '2000-01-02T00:00:00Z', '1999-01-01T00:00:00Z', '2000-01-02T00:00:00Z')")
+            .execute(&pool)
+            .await
+            .unwrap();
+        let app_data_dir =
+            std::env::temp_dir().join(format!("bmd-unavailable-purge-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&app_data_dir).unwrap();
+
+        super::run_startup_maintenance(&pool, &app_data_dir)
+            .await
+            .unwrap();
+
+        let remaining: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM libraries WHERE id = 'expired-unavailable-library'",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(
+            remaining, 1,
+            "automatic purge must wait for the module to return"
+        );
+        std::fs::remove_dir_all(app_data_dir).unwrap();
     }
 
     #[test]

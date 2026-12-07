@@ -429,6 +429,57 @@ mod tests {
             .unwrap();
     }
 
+    async fn insert_fixture_system_monsters(
+        pool: &SqlitePool,
+        count: usize,
+    ) -> Vec<(String, String)> {
+        let library_id = "40000000-0000-4000-8000-000000000099";
+        sqlx::query("INSERT INTO libraries (id, system_code, name, sort_name, created_at, updated_at) VALUES (?, 'fixture_system', 'Unavailable Fixture Library', 'unavailable fixture library', '2026-12-04T00:00:00Z', '2026-12-04T00:00:00Z')")
+            .bind(library_id)
+            .execute(pool)
+            .await
+            .unwrap();
+
+        let mut records = Vec::with_capacity(count);
+        for index in 0..count {
+            let id = format!("00000000-0000-4000-8000-{index:012x}");
+            let document = serde_json::json!({
+                "id": id,
+                "libraryId": library_id,
+                "systemCode": "fixture_system",
+                "schemaKey": "fixture_system.monster",
+                "schemaVersion": 1,
+                "name": format!("Fixture Monster {index}"),
+                "status": "active",
+                "image": null,
+                "contentHash": "0000000000000000000000000000000000000000000000000000000000000000",
+                "createdAt": "2026-12-04T00:00:00Z",
+                "updatedAt": "2026-12-04T00:00:00Z",
+                "rowVersion": 1,
+                "rating": 4,
+                "notes": "preserve exactly",
+                "tags": ["fixture"]
+            });
+            // Keep non-canonical surrounding whitespace so the test proves byte preservation,
+            // not merely JSON-value equality.
+            let document_json = format!(" \n{}\t", serde_json::to_string(&document).unwrap());
+            sqlx::query("INSERT INTO monsters (id, library_id, name, sort_name, status, schema_key, schema_version, document_json, content_hash, created_at, updated_at, row_version) VALUES (?, ?, ?, ?, 'active', 'fixture_system.monster', 1, ?, ?, ?, ?, 1)")
+                .bind(&id)
+                .bind(library_id)
+                .bind(format!("Fixture Monster {index}"))
+                .bind(format!("fixture monster {index:012}"))
+                .bind(&document_json)
+                .bind("0".repeat(64))
+                .bind("2026-12-04T00:00:00Z")
+                .bind("2026-12-04T00:00:00Z")
+                .execute(pool)
+                .await
+                .unwrap();
+            records.push((id, document_json));
+        }
+        records
+    }
+
     fn fixture_path_contents(path: &str) -> &'static str {
         match path {
             "../../systems/add2e/fixtures/valid-monster.json" => {
@@ -775,6 +826,133 @@ mod tests {
                 .await
                 .unwrap();
         assert_eq!(documents_after, documents_before);
+    }
+
+    #[tokio::test]
+    async fn unavailable_system_does_not_block_backfill_and_returning_module_rebuilds_projections()
+    {
+        let pool = test_pool().await;
+        super::MIGRATOR.run(&pool).await.unwrap();
+
+        // Seed the unavailable module in the catalog, then simulate a build without it.
+        let fixture_registry = SystemRegistry::new(&FIXTURE_MODULES);
+        super::sync_system_catalog(&pool, &fixture_registry)
+            .await
+            .unwrap();
+        super::sync_system_catalog(&pool, system_registry::registry())
+            .await
+            .unwrap();
+
+        // More unavailable rows than one batch sort before an installed system. This guards
+        // against a skipped first page starving records later in the collection.
+        let fixture_records = insert_fixture_system_monsters(&pool, 205).await;
+        insert_legacy_monster(&pool, "add2e").await;
+        let documents_before: Vec<(String, String)> =
+            sqlx::query_as("SELECT id, document_json FROM monsters ORDER BY id")
+                .fetch_all(&pool)
+                .await
+                .unwrap();
+
+        // Recover databases where an earlier build incorrectly made a missing module a
+        // global deterministic backfill failure.
+        let legacy_failure = serde_json::json!({
+            "monsterId": fixture_records[0].0,
+            "systemCode": "fixture_system",
+            "errorCode": "SYSTEM_NOT_INSTALLED",
+            "message": "The module is not installed.",
+            "failedAt": "2026-12-04T00:00:00Z",
+            "correlationId": "legacy-missing-module"
+        });
+        sqlx::query("INSERT INTO app_meta (key, value) VALUES ('projection_backfill_v1_state', 'failed') ON CONFLICT(key) DO UPDATE SET value = excluded.value")
+            .execute(&pool)
+            .await
+            .unwrap();
+        sqlx::query("INSERT INTO app_meta (key, value) VALUES ('projection_backfill_v1_failure', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value")
+            .bind(legacy_failure.to_string())
+            .execute(&pool)
+            .await
+            .unwrap();
+
+        assert!(
+            crate::monster_projection::run_backfill(&pool, system_registry::registry())
+                .await
+                .unwrap()
+        );
+        assert_eq!(
+            crate::monster_projection::status(&pool)
+                .await
+                .unwrap()
+                .state,
+            "complete",
+            "the installed portion of the collection is ready"
+        );
+        crate::monster_projection::ensure_ready(&pool)
+            .await
+            .expect("an unavailable module must not put other libraries in read-only mode");
+
+        let available_indexed: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM monster_index mi JOIN monsters m ON m.id = mi.monster_id JOIN libraries l ON l.id = m.library_id WHERE l.system_code = 'add2e'",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(available_indexed, 1, "later installed rows are not starved");
+        let unavailable_indexed: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM monster_index mi JOIN monsters m ON m.id = mi.monster_id JOIN libraries l ON l.id = m.library_id WHERE l.system_code = 'fixture_system'",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(
+            unavailable_indexed, 0,
+            "unavailable records remain unprojected"
+        );
+        let unavailable_system_enabled: i64 =
+            sqlx::query_scalar("SELECT enabled FROM systems WHERE code = 'fixture_system'")
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        assert_eq!(
+            unavailable_system_enabled, 0,
+            "catalog marks the module unavailable"
+        );
+        let docs_after_unavailable: Vec<(String, String)> =
+            sqlx::query_as("SELECT id, document_json FROM monsters ORDER BY id")
+                .fetch_all(&pool)
+                .await
+                .unwrap();
+        assert_eq!(docs_after_unavailable, documents_before);
+
+        // On the next run with the module present, the complete state is re-scanned for
+        // unprojected rows and both the text index and facets are reconstructed.
+        super::sync_system_catalog(&pool, &fixture_registry)
+            .await
+            .unwrap();
+        assert!(
+            crate::monster_projection::run_backfill(&pool, &fixture_registry)
+                .await
+                .unwrap()
+        );
+        let returning_indexed: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM monster_index mi JOIN monsters m ON m.id = mi.monster_id JOIN libraries l ON l.id = m.library_id WHERE l.system_code = 'fixture_system'",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(returning_indexed, fixture_records.len() as i64);
+        let returning_facets: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM monster_facets mf JOIN monsters m ON m.id = mf.monster_id JOIN libraries l ON l.id = m.library_id WHERE l.system_code = 'fixture_system' AND mf.facet_key = 'tag' AND mf.facet_value = 'fixture'",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(returning_facets, fixture_records.len() as i64);
+        let docs_after_return: Vec<(String, String)> =
+            sqlx::query_as("SELECT id, document_json FROM monsters ORDER BY id")
+                .fetch_all(&pool)
+                .await
+                .unwrap();
+        assert_eq!(docs_after_return, documents_before);
     }
 
     #[tokio::test]

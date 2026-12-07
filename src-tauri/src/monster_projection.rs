@@ -75,24 +75,35 @@ pub async fn run_backfill(pool: &SqlitePool, registry: &SystemRegistry) -> AppRe
     let current_state = read_meta(pool, STATE_KEY)
         .await?
         .unwrap_or_else(|| "pending".to_owned());
-    if current_state == "complete" {
-        return Ok(true);
-    }
     if current_state == "failed" {
-        return Ok(false);
+        let previous_failure = read_meta(pool, FAILURE_KEY)
+            .await?
+            .and_then(|value| serde_json::from_str::<ProjectionFailure>(&value).ok());
+        if previous_failure.is_none_or(|failure| failure.error_code != "SYSTEM_NOT_INSTALLED") {
+            return Ok(false);
+        }
+        // Older builds treated a missing module as a global projection failure. Re-scan on
+        // upgrade so those databases can become writable while their unavailable records wait.
+        set_meta(pool, STATE_KEY, "pending").await?;
+        set_meta(pool, FAILURE_KEY, "").await?;
     }
     set_meta(pool, STATE_KEY, "running").await?;
 
+    // Start at the beginning on each invocation. Rows skipped because their module is absent
+    // remain unindexed and will be reconsidered when that module is installed later.
+    let mut scan_cursor: Option<String> = None;
     loop {
         let rows = sqlx::query_as::<_, BackfillRow>(
             "SELECT m.id, l.system_code, m.document_json
              FROM monsters m
              JOIN libraries l ON l.id = m.library_id
              LEFT JOIN monster_index mi ON mi.monster_id = m.id
-             WHERE mi.monster_id IS NULL
+             WHERE mi.monster_id IS NULL AND (? IS NULL OR m.id > ?)
              ORDER BY m.id
              LIMIT ?",
         )
+        .bind(scan_cursor.as_deref())
+        .bind(scan_cursor.as_deref())
         .bind(BATCH_SIZE)
         .fetch_all(pool)
         .await?;
@@ -104,6 +115,7 @@ pub async fn run_backfill(pool: &SqlitePool, registry: &SystemRegistry) -> AppRe
             return Ok(true);
         }
 
+        let last_scanned_id = rows.last().map(|row| row.id.clone());
         let mut prepared = Vec::with_capacity(rows.len());
         for row in rows {
             let document = match serde_json::from_str::<Value>(&row.document_json) {
@@ -120,11 +132,10 @@ pub async fn run_backfill(pool: &SqlitePool, registry: &SystemRegistry) -> AppRe
                     .await;
                 }
             };
-            let module = match registry.require(&row.system_code) {
-                Ok(module) => module,
-                Err(error) => {
-                    return persist_projection_failure(pool, &row, error).await;
-                }
+            let Some(module) = registry.get(&row.system_code) else {
+                // The canonical document remains untouched. Its projection can be rebuilt when
+                // this system module is present again; other installed systems can proceed.
+                continue;
             };
             if let Err(error) = registry.validate_document(&document) {
                 return persist_projection_failure(pool, &row, error).await;
@@ -143,11 +154,12 @@ pub async fn run_backfill(pool: &SqlitePool, registry: &SystemRegistry) -> AppRe
         for (monster_id, projection) in &prepared {
             write_projection(&mut tx, monster_id, projection).await?;
         }
-        if let Some((cursor, _)) = prepared.last() {
+        if let Some(cursor) = &last_scanned_id {
             set_meta_tx(&mut tx, CURSOR_KEY, cursor).await?;
         }
         set_meta_tx(&mut tx, STATE_KEY, "running").await?;
         tx.commit().await?;
+        scan_cursor = last_scanned_id;
     }
 }
 
