@@ -80,13 +80,13 @@ function withHash<T extends MonsterDocument>(document: T): T {
   return copy;
 }
 
-function getBrowserLibrary(id: string, fallbackSystem: string): { systemCode: string; deletedAt: string | null } {
+function getBrowserLibrary(id: string): { systemCode: string; deletedAt: string | null } | null {
   try {
     const stored = globalThis.localStorage?.getItem('bmd.stage2.libraries');
     const library = stored ? (JSON.parse(stored) as { id: string; systemCode: string; deletedAt: string | null }[]).find((item) => item.id === id) : undefined;
-    if (library) return library;
+    if (library) return library.deletedAt ? null : library;
   } catch { /* use no mock parent when browser storage is unavailable */ }
-  return { systemCode: fallbackSystem, deletedAt: null };
+  return null;
 }
 
 async function summary(item: StoredMonster, systems: SystemRegistry): Promise<MonsterSummary> {
@@ -160,14 +160,34 @@ export async function getMonster(id: string): Promise<MonsterRecord> {
 
 export async function createMonster(libraryId: string, document: MonsterInput, imageDataUrl: string | null, systems: SystemRegistry = registry): Promise<MonsterRecord> {
   const module = await systems.load(document.systemCode);
-  const validation = module.validateDocument(document);
-  if (!validation.valid) throw { code: 'MONSTER_SCHEMA_INVALID', message: validation.issues.map((issue) => issue.message).join('\n') };
   if (isTauri()) return invoke<MonsterRecord>('monster_create', { libraryId, document, imageDataUrl });
-  const library = getBrowserLibrary(libraryId, document.systemCode);
-  if (library.deletedAt) throw { code: 'LIBRARY_NOT_FOUND', message: 'A biblioteca está na lixeira.' };
+  const library = getBrowserLibrary(libraryId);
+  if (!library) throw { code: 'LIBRARY_NOT_FOUND', message: 'A biblioteca nao foi encontrada ou esta na lixeira.' };
   if (library.systemCode !== document.systemCode) throw { code: 'MONSTER_SYSTEM_MISMATCH', message: 'O sistema da ficha precisa corresponder ao sistema da biblioteca.' };
+  const descriptor = module.descriptor.monster;
+  if (document.schemaKey !== descriptor.schemaKey) {
+    throw { code: 'MONSTER_SCHEMA_INVALID', message: 'A chave de schema da ficha nao corresponde ao sistema.' };
+  }
+  if (!Number.isInteger(document.schemaVersion) || !descriptor.supportedSchemaVersions.includes(document.schemaVersion)) {
+    throw { code: 'MONSTER_SCHEMA_INVALID', message: 'A versao de schema da ficha nao e suportada.' };
+  }
+  if (document.schemaVersion > descriptor.currentSchemaVersion) {
+    throw { code: 'MONSTER_SCHEMA_INVALID', message: 'A versao de schema da ficha e mais recente que a suportada.' };
+  }
+  const sourceValidation = module.validateDocument(document);
+  if (!sourceValidation.valid) throw { code: 'MONSTER_SCHEMA_INVALID', message: sourceValidation.issues.map((issue) => issue.message).join('\n') };
+  const migrated = document.schemaVersion < descriptor.currentSchemaVersion
+    ? module.migrateDocument(document, document.schemaVersion)
+    : document;
+  if (migrated.systemCode !== module.descriptor.code
+    || migrated.schemaKey !== descriptor.schemaKey
+    || migrated.schemaVersion !== descriptor.currentSchemaVersion) {
+    throw { code: 'MONSTER_SCHEMA_INVALID', message: 'A migracao nao produziu o cabecalho de schema vigente.' };
+  }
+  const validation = module.validateDocument(migrated);
+  if (!validation.valid) throw { code: 'MONSTER_SCHEMA_INVALID', message: validation.issues.map((issue) => issue.message).join('\n') };
   const now = new Date().toISOString();
-  const saved = withHash({ ...document, id: crypto.randomUUID(), libraryId, schemaKey: `${document.systemCode}.monster`, schemaVersion: 1, status: 'active', image: null, createdAt: now, updatedAt: now, rowVersion: 1 } as MonsterDocument);
+  const saved = withHash({ ...migrated, id: crypto.randomUUID(), libraryId, status: 'active', image: null, createdAt: now, updatedAt: now, rowVersion: 1 } as MonsterDocument);
   const updated = [...readBrowserMonsters(), { document: saved, imageDataUrl, previousStatus: null }];
   writeBrowserMonsters(updated);
   syncBrowserLibraryCounts(libraryId, updated);
