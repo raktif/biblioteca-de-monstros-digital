@@ -86,7 +86,7 @@ async function generateSystemValidators(system) {
     const schema = JSON.parse(await readFile(schemaPath, 'utf8'));
     const exportName = formatVersion === 1 ? 'validatePortableMonsterV1' : `validatePortableFormat${formatVersion}DataV${schemaVersion}`;
     try { ajv.compile(schema); }
-    catch (error) { throw new Error(`Schema portÃ¡til invÃ¡lido em ${schemaPath}: ${error.message}`); }
+    catch (error) { throw new Error(`Schema portátil inválido em ${schemaPath}: ${error.message}`); }
     schemaIds[exportName] = schema.$id;
     declarations.push(`export declare const ${exportName}: ValidateFunction;`);
   }

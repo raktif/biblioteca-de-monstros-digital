@@ -551,7 +551,7 @@ async fn portable_import_batch_service(
     if records.len() > 10_000 {
         return Err(AppError::new(
             "PACKAGE_IMPORT_FAILED",
-            "A quantidade de monstros do pacote nÃ£o Ã© vÃ¡lida.",
+            "A quantidade de monstros do pacote não é válida.",
         ));
     }
     if library_id.is_some() == library_name.is_some() {
@@ -622,7 +622,7 @@ async fn portable_import_batch_service(
             }
             return Err(AppError::new(
                 "PACKAGE_MONSTER_INVALID",
-                "O status do monstro do pacote nÃ£o Ã© exportÃ¡vel.",
+                "O status do monstro do pacote não é exportável.",
             ));
         }
         let name = match validate_name(
@@ -723,7 +723,7 @@ async fn portable_import_batch_service(
                 }
                 return Err(AppError::new(
                     "PACKAGE_IMPORT_FAILED",
-                    "Falha de serializa??o do documento importado.",
+                    "Falha de serialização do documento importado.",
                 ));
             }
         };
@@ -882,7 +882,7 @@ async fn update_monster(
     if document.get("systemCode").and_then(Value::as_str) != Some(system_code.as_str()) {
         return Err(AppError::new(
             "MONSTER_SYSTEM_MISMATCH",
-            "O sistema da ficha nÃ£o pode ser alterado.",
+            "O sistema da ficha não pode ser alterado.",
         ));
     }
     let system_module =
@@ -1713,7 +1713,7 @@ fn format_time(value: OffsetDateTime) -> AppResult<String> {
     .map_err(|_| {
         AppError::internal(
             "DATETIME_FORMAT_FAILED",
-            "O formato de data UTC nÃ£o pÃ´de ser preparado.",
+            "O formato de data UTC não pôde ser preparado.",
         )
     })?;
     value.format(&format).map_err(|_| {

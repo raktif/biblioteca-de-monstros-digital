@@ -129,7 +129,7 @@ async function packageBytes(kind: 'library' | 'monster', systemCode: Library['sy
   entries.sort((a, b) => a.path < b.path ? -1 : a.path > b.path ? 1 : 0);
   const files = await Promise.all(entries.map(async (entry) => ({ path: entry.path, role: entry.role, mediaType: entry.mediaType, size: entry.bytes.length, sha256: await sha256(entry.bytes) })));
   const manifest = { format: 'biblioteca-de-monstros-digital.package', formatVersion: 2, kind: 'package-manifest', packageKind: kind, systemCode, schemaKey, schemaVersion, moduleVersion, exportedAt: new Date().toISOString(), generator: { name: 'Biblioteca de Monstros Digital', version: '1.0.0' }, counts: { libraries: libraryCount, monsters: monsters.total, activeMonsters: monsters.active, archivedMonsters: monsters.archived, images: entries.filter((item) => item.role.endsWith('-image')).length, files: files.length }, totalUncompressedBytes: files.reduce((sum, item) => sum + item.size, 0), files };
-  if (!validatePortableV2Manifest(manifest)) throw new Error('PACKAGE_EXPORT_VALIDATION_FAILED: manifesto v2 invÃ¡lido.');
+  if (!validatePortableV2Manifest(manifest)) throw new Error('PACKAGE_EXPORT_VALIDATION_FAILED: manifesto v2 inválido.');
   const zipFiles: Record<string, Uint8Array> = { 'manifest.json': encodeJson(manifest) };
   for (const entry of entries) {
     if (zipFiles[entry.path] !== undefined) throw new Error(`PACKAGE_PATH_CONFLICT: ${entry.path}`);
@@ -179,17 +179,17 @@ async function portableMonsterFiles(records: MonsterRecord[], packageKind: 'libr
     const migratedValidation = module.validateDocument(document);
     if (!migratedValidation.valid) throw new Error(`PACKAGE_EXPORT_FAILED: migração de ${document.name} produziu dados inválidos ${migratedValidation.issues.map((issue) => issue.path).join(',')}`);
     const envelope = module.portable.exportMonster(document as never, imagePath) as { monster?: { image?: PortableImageRef | null } };
-    if (!validatePortableV2Monster(envelope)) throw new Error(`PACKAGE_EXPORT_VALIDATION_FAILED: codec ${module.descriptor.code} produziu envelope v2 invÃ¡lido.`);
+    if (!validatePortableV2Monster(envelope)) throw new Error(`PACKAGE_EXPORT_VALIDATION_FAILED: codec ${module.descriptor.code} produziu envelope v2 inválido.`);
     const codecValidation = module.portable.validatePortable(envelope, 2);
     if (!codecValidation.valid) throw new Error(`PACKAGE_EXPORT_VALIDATION_FAILED: ${codecValidation.issues.map((issue) => issue.path).join(',')}`);
     entries.push({ path: packageKind === 'monster' ? 'monster.json' : `monsters/${number}.monster.json`, role: 'monster-data', mediaType: 'application/json', bytes: encodeJson(envelope) });
     if (record.imageDataUrl) {
       if (!image) throw new Error('A imagem do monstro não pôde ser preparada para exportação.');
       const dimensions = record.document.image ? { width: record.document.image.width, height: record.document.image.height } : await imageDimensions(record.imageDataUrl);
-      if (image.mediaType !== 'image/webp') throw new Error(`PACKAGE_IMAGE_INVALID: ${record.document.name} nÃ£o estÃ¡ normalizada para WebP.`);
+      if (image.mediaType !== 'image/webp') throw new Error(`PACKAGE_IMAGE_INVALID: ${record.document.name} não está normalizada para WebP.`);
       const reference: PortableImageRef = { path: imagePath, mediaType: 'image/webp', ...dimensions };
       envelope.monster!.image = reference;
-      if (!validatePortableV2Monster(envelope)) throw new Error(`PACKAGE_EXPORT_VALIDATION_FAILED: envelope v2 invÃ¡lido para ${record.document.name}.`);
+      if (!validatePortableV2Monster(envelope)) throw new Error(`PACKAGE_EXPORT_VALIDATION_FAILED: envelope v2 inválido para ${record.document.name}.`);
       entries[entries.length - 1].bytes = encodeJson(envelope);
       entries.push({ path: imagePath, role: 'monster-image', mediaType: 'image/webp', bytes: image.bytes });
     }

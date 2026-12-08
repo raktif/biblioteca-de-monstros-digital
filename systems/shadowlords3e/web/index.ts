@@ -58,9 +58,9 @@ function validateV2(value: any) {
 
 function normalizeImported(value: ShadowlordsMonster): ShadowlordsMonster {
   for (const profile of value.profiles) {
-    profile.specialDefensesSummary ||= 'NÃ£o informado';
-    profile.magicProtectionSummary ||= 'NÃ£o informado';
-    if (profile.statistics.activeDefense.enabled && !profile.statistics.activeDefense.restrictions) profile.statistics.activeDefense.restrictions = 'NÃ£o especificado';
+    profile.specialDefensesSummary ||= 'Não informado';
+    profile.magicProtectionSummary ||= 'Não informado';
+    if (profile.statistics.activeDefense.enabled && !profile.statistics.activeDefense.restrictions) profile.statistics.activeDefense.restrictions = 'Não especificado';
   }
   return value;
 }

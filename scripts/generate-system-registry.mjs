@@ -67,7 +67,7 @@ function validateDescriptor(manifest, directoryCode) {
   const portableContracts = manifest.portable.contracts ?? {};
   for (const formatVersion of readFormatVersions.filter((version) => version >= 2)) {
     const contracts = portableContracts[String(formatVersion)];
-    if (!contracts || typeof contracts !== 'object' || Array.isArray(contracts)) fail(`${directoryCode}: portable.contracts.${formatVersion} obrigatÃ³rio.`);
+    if (!contracts || typeof contracts !== 'object' || Array.isArray(contracts)) fail(`${directoryCode}: portable.contracts.${formatVersion} obrigatório.`);
     const versions = Object.keys(contracts).map(Number).sort((a, b) => a - b);
     if (versions.length !== schemaVersions.length || versions.some((version, index) => version !== schemaVersions[index])) fail(`${directoryCode}: portable.contracts.${formatVersion} deve declarar cada schemaVersion suportada.`);
   }
@@ -132,7 +132,7 @@ export async function discoverSystems(systemsRoot = defaultSystemsRoot) {
     for (const [formatVersion, commonPath] of [[1, portableV1CommonPath], [2, portableV2CommonPath]]) {
       if (!manifest.portable.readFormatVersions.includes(formatVersion)) continue;
       try { ajv.addSchema(JSON.parse(await readFile(commonPath, 'utf8'))); }
-      catch (error) { if (error.code !== 'ENOENT') fail(`${code}: common portable ${formatVersion} invÃ¡lido (${error.message}).`); }
+      catch (error) { if (error.code !== 'ENOENT') fail(`${code}: common portable ${formatVersion} inválido (${error.message}).`); }
     }
     for (const formatVersion of manifest.portable.readFormatVersions) {
       if (formatVersion === 1 && typeof manifest.portable.contracts['1'] !== 'string') continue;
@@ -140,8 +140,8 @@ export async function discoverSystems(systemsRoot = defaultSystemsRoot) {
         const portablePath = formatVersion === 1 ? manifest.portable.contracts['1'] : manifest.portable.contracts[String(formatVersion)][String(schemaVersion)];
         const resolved = await requireFile(allowedRoot, systemRoot, portablePath, `portable.contracts.${formatVersion}.${schemaVersion}`, code);
         let schema;
-        try { schema = JSON.parse(await readFile(resolved, 'utf8')); } catch { fail(`${code}: portable schema ${formatVersion}/${schemaVersion} invÃ¡lido.`); }
-        try { ajv.compile(schema); } catch (error) { fail(`${code}: portable schema ${formatVersion}/${schemaVersion} invÃ¡lido (${error.message}).`); }
+        try { schema = JSON.parse(await readFile(resolved, 'utf8')); } catch { fail(`${code}: portable schema ${formatVersion}/${schemaVersion} inválido.`); }
+        try { ajv.compile(schema); } catch (error) { fail(`${code}: portable schema ${formatVersion}/${schemaVersion} inválido (${error.message}).`); }
         portableSchemas.push({ formatVersion, schemaVersion, path: portablePath });
       }
     }
