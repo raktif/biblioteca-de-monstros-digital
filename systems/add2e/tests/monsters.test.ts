@@ -25,6 +25,9 @@ describe('fichas AD&D no adaptador de navegador', () => {
   it('faz round-trip de perfis, psionismo, tabela e referências e percorre o ciclo de vida', async () => {
     const library = await createLibrary({ name: `Biblioteca de teste ${crypto.randomUUID()}`, systemCode: 'add2e' });
     const source = structuredClone(fixture) as Add2EMonster;
+    source.profiles[0].organization = 'colônia sazonal com três subgrupos';
+    source.profiles[0].size = 'entre 2,1 m e 2,7 m';
+    source.profiles[0].statistics.alignment = 'Leal e neutro (variação local)';
     const created = await createMonster(library.id, source, null);
 
     const createdDocument = created.document as Add2EMonster;
@@ -33,6 +36,11 @@ describe('fichas AD&D no adaptador de navegador', () => {
     expect(createdDocument.profiles).toEqual(source.profiles);
     expect(createdDocument.auxiliaryTables).toEqual(source.auxiliaryTables);
     expect(createdDocument.sources).toEqual(source.sources);
+    expect(createdDocument.profiles[0]).toMatchObject({
+      organization: 'colônia sazonal com três subgrupos',
+      size: 'entre 2,1 m e 2,7 m',
+    });
+    expect(createdDocument.profiles[0].statistics.alignment).toBe('Leal e neutro (variação local)');
     expect(createdDocument.profiles[0].statistics.psionics).toEqual(source.profiles[0].statistics.psionics);
     expect((await getMonster(createdDocument.id)).document).toEqual(createdDocument);
 

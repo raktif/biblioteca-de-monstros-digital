@@ -1,6 +1,6 @@
 import { createElement, type ComponentType } from 'react';
 import './styles.css';
-import { systemDescriptors } from '../../../src/generated/system-registry';
+import { systemDescriptor as descriptor } from './system-descriptor.generated';
 import { ShadowlordsMonsterForm } from './ui/MonsterForm';
 import { ShadowlordsMonsterSheet } from './ui/MonsterSheet';
 import { validateShadowlordsMonster } from './validation';
@@ -13,9 +13,6 @@ import { mapPortableShadowlords } from './portable-v1/import-mapper';
 import { validatePortableShadowlords } from './portable-v1/validation';
 import type { ShadowlordsMonster } from './generated/monster-v1';
 import { validatePortableFormat2DataV1 } from './generated/validators';
-
-const descriptor = systemDescriptors.find((entry) => entry.code === 'shadowlords3e');
-if (!descriptor) throw new Error('SYSTEM_MANIFEST_INVALID: descritor shadowlords3e ausente do registry gerado.');
 
 const Editor: ComponentType<SystemEditorProps<ShadowlordsMonster>> = (props) => {
   const initial = props.initial;
@@ -61,9 +58,9 @@ function validateV2(value: any) {
 
 function normalizeImported(value: ShadowlordsMonster): ShadowlordsMonster {
   for (const profile of value.profiles) {
-    profile.specialDefensesSummary ||= 'NÃ£o informado';
-    profile.magicProtectionSummary ||= 'NÃ£o informado';
-    if (profile.statistics.activeDefense.enabled && !profile.statistics.activeDefense.restrictions) profile.statistics.activeDefense.restrictions = 'NÃ£o especificado';
+    profile.specialDefensesSummary ||= 'Não informado';
+    profile.magicProtectionSummary ||= 'Não informado';
+    if (profile.statistics.activeDefense.enabled && !profile.statistics.activeDefense.restrictions) profile.statistics.activeDefense.restrictions = 'Não especificado';
   }
   return value;
 }
@@ -89,10 +86,18 @@ const portable: PortableCodec<ShadowlordsMonster> = {
 
 function project(document: ShadowlordsMonster) {
   const descriptors = document.descriptors;
+  const profiles = document.profiles;
+  const terrainCodes = profiles.flatMap((profile) => profile.terrains.map((terrain) => terrain.code));
+  const activityPeriodCodes = profiles.flatMap((profile) => profile.activityPeriods.map((period) => period.code));
+  const hasNonRustWhitespace = (value: string) => /\P{White_Space}/u.test(value);
   return {
     secondaryLabel: descriptors.join(' · ') || null,
-    searchText: [document.name, ...descriptors],
-    facets: [...new Set(document.profiles.flatMap((profile) => profile.terrains.map((terrain) => terrain.code)))].map((value) => ({ key: 'terrain', value })),
+    searchText: [document.name, ...descriptors, ...profiles.map((profile) => profile.label).filter(hasNonRustWhitespace)],
+    facets: [
+      ...[...new Set(terrainCodes)].map((value) => ({ key: 'terrain', value })),
+      ...[...new Set(activityPeriodCodes)].map((value) => ({ key: 'activity_period', value })),
+    ].sort((left, right) => (left.key < right.key ? -1 : left.key > right.key ? 1 : 0)
+      || (left.value < right.value ? -1 : left.value > right.value ? 1 : 0)),
   };
 }
 

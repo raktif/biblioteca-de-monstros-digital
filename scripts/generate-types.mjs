@@ -171,7 +171,7 @@ async function generate({ check = checkOnly } = {}) {
       if (check) {
         let current = '';
         try { current = await readFile(outputPath, 'utf8'); } catch { /* generated file is missing */ }
-        if (current !== generated) {
+        if (current.replace(/\r\n/g, '\n') !== generated) {
           console.error(`Tipos desatualizados: ${relativeDisplay(outputPath)}`);
           stale = true;
         }

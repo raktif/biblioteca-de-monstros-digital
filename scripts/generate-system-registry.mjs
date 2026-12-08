@@ -1,4 +1,4 @@
-import { readFile, readdir, realpath, stat, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, readdir, realpath, stat, writeFile } from 'node:fs/promises';
 import { dirname, isAbsolute, relative, resolve, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import Ajv2020 from 'ajv/dist/2020.js';
@@ -67,7 +67,7 @@ function validateDescriptor(manifest, directoryCode) {
   const portableContracts = manifest.portable.contracts ?? {};
   for (const formatVersion of readFormatVersions.filter((version) => version >= 2)) {
     const contracts = portableContracts[String(formatVersion)];
-    if (!contracts || typeof contracts !== 'object' || Array.isArray(contracts)) fail(`${directoryCode}: portable.contracts.${formatVersion} obrigatÃ³rio.`);
+    if (!contracts || typeof contracts !== 'object' || Array.isArray(contracts)) fail(`${directoryCode}: portable.contracts.${formatVersion} obrigatório.`);
     const versions = Object.keys(contracts).map(Number).sort((a, b) => a - b);
     if (versions.length !== schemaVersions.length || versions.some((version, index) => version !== schemaVersions[index])) fail(`${directoryCode}: portable.contracts.${formatVersion} deve declarar cada schemaVersion suportada.`);
   }
@@ -132,7 +132,7 @@ export async function discoverSystems(systemsRoot = defaultSystemsRoot) {
     for (const [formatVersion, commonPath] of [[1, portableV1CommonPath], [2, portableV2CommonPath]]) {
       if (!manifest.portable.readFormatVersions.includes(formatVersion)) continue;
       try { ajv.addSchema(JSON.parse(await readFile(commonPath, 'utf8'))); }
-      catch (error) { if (error.code !== 'ENOENT') fail(`${code}: common portable ${formatVersion} invÃ¡lido (${error.message}).`); }
+      catch (error) { if (error.code !== 'ENOENT') fail(`${code}: common portable ${formatVersion} inválido (${error.message}).`); }
     }
     for (const formatVersion of manifest.portable.readFormatVersions) {
       if (formatVersion === 1 && typeof manifest.portable.contracts['1'] !== 'string') continue;
@@ -140,8 +140,8 @@ export async function discoverSystems(systemsRoot = defaultSystemsRoot) {
         const portablePath = formatVersion === 1 ? manifest.portable.contracts['1'] : manifest.portable.contracts[String(formatVersion)][String(schemaVersion)];
         const resolved = await requireFile(allowedRoot, systemRoot, portablePath, `portable.contracts.${formatVersion}.${schemaVersion}`, code);
         let schema;
-        try { schema = JSON.parse(await readFile(resolved, 'utf8')); } catch { fail(`${code}: portable schema ${formatVersion}/${schemaVersion} invÃ¡lido.`); }
-        try { ajv.compile(schema); } catch (error) { fail(`${code}: portable schema ${formatVersion}/${schemaVersion} invÃ¡lido (${error.message}).`); }
+        try { schema = JSON.parse(await readFile(resolved, 'utf8')); } catch { fail(`${code}: portable schema ${formatVersion}/${schemaVersion} inválido.`); }
+        try { ajv.compile(schema); } catch (error) { fail(`${code}: portable schema ${formatVersion}/${schemaVersion} inválido (${error.message}).`); }
         portableSchemas.push({ formatVersion, schemaVersion, path: portablePath });
       }
     }
@@ -181,6 +181,27 @@ function quote(value) {
   return JSON.stringify(value);
 }
 
+function descriptorSource(manifest) {
+  const descriptor = {
+    manifestVersion: manifest.manifestVersion,
+    code: manifest.code,
+    displayName: manifest.displayName,
+    moduleVersion: manifest.moduleVersion,
+    monster: {
+      schemaKey: manifest.monster.schemaKey,
+      currentSchemaVersion: manifest.monster.currentSchemaVersion,
+      supportedSchemaVersions: manifest.monster.supportedSchemaVersions,
+    },
+    portable: manifest.portable,
+  };
+  return [
+    "import type { SystemDescriptor } from '../../../src/core/systems/system-module';",
+    '',
+    `export const systemDescriptor: SystemDescriptor = ${JSON.stringify(descriptor, null, 2).replace(/"([a-zA-Z_$][\w$]*)":/g, '$1:')};`,
+    '',
+  ].join('\n');
+}
+
 export function renderRegistry(entries, outputPath = defaultOutput) {
   const outputDirectory = dirname(resolve(outputPath));
   const lines = [
@@ -188,20 +209,17 @@ export function renderRegistry(entries, outputPath = defaultOutput) {
     "import type { SystemDescriptor } from '../core/systems/system-module';",
     '',
   ];
-  for (const [index, { manifest, systemRoot }] of entries.entries()) {
+  for (const [index, { systemRoot }] of entries.entries()) {
     const symbol = `systemDescriptor${index}`;
-    lines.push(`const ${symbol}: SystemDescriptor = ${JSON.stringify({
-      manifestVersion: manifest.manifestVersion,
-      code: manifest.code,
-      displayName: manifest.displayName,
-      moduleVersion: manifest.moduleVersion,
-      monster: {
-        schemaKey: manifest.monster.schemaKey,
-        currentSchemaVersion: manifest.monster.currentSchemaVersion,
-        supportedSchemaVersions: manifest.monster.supportedSchemaVersions,
-      },
-      portable: manifest.portable,
-    }, null, 2).replace(/"([a-zA-Z_$][\w$]*)":/g, '$1:')};`);
+    const descriptorFile = resolve(systemRoot, 'web/system-descriptor.generated.ts');
+    let descriptorImport = relative(outputDirectory, descriptorFile).split(sep).join('/');
+    if (!descriptorImport.startsWith('.')) descriptorImport = `./${descriptorImport}`;
+    descriptorImport = descriptorImport.replace(/\.ts$/, '');
+    lines.push(`import { systemDescriptor as ${symbol} } from ${quote(descriptorImport)};`);
+  }
+  lines.push('');
+  for (const [index, { systemRoot }] of entries.entries()) {
+    const symbol = `systemDescriptor${index}`;
     const moduleFile = resolve(systemRoot, 'web/index.ts');
     let importPath = relative(outputDirectory, moduleFile).split(sep).join('/');
     if (!importPath.startsWith('.')) importPath = `./${importPath}`;
@@ -223,11 +241,24 @@ export async function generateRegistry({ systemsRoot = defaultSystemsRoot, outpu
   const entries = await discoverSystems(systemsRoot);
   if (entries.length === 0) fail('nenhum manifest de sistema foi encontrado.');
   const generated = renderRegistry(entries, outputPath);
+  const generatedDescriptors = entries.map(({ manifest, systemRoot }) => ({
+    path: resolve(systemRoot, 'web/system-descriptor.generated.ts'),
+    content: descriptorSource(manifest),
+  }));
   if (checkOnly) {
     let existing = '';
     try { existing = await readFile(outputPath, 'utf8'); } catch { /* generated output is missing */ }
-    if (existing !== generated) throw new Error('SYSTEM_REGISTRY_STALE: execute systems:generate.');
+    if (existing.replace(/\r\n/g, '\n') !== generated) throw new Error('SYSTEM_REGISTRY_STALE: execute systems:generate.');
+    for (const descriptor of generatedDescriptors) {
+      let current = '';
+      try { current = await readFile(descriptor.path, 'utf8'); } catch { /* generated descriptor is missing */ }
+      if (current.replace(/\r\n/g, '\n') !== descriptor.content) throw new Error('SYSTEM_REGISTRY_STALE: execute systems:generate.');
+    }
     return { entries, changed: false };
+  }
+  for (const descriptor of generatedDescriptors) {
+    await mkdir(dirname(descriptor.path), { recursive: true });
+    await writeFile(descriptor.path, descriptor.content, 'utf8');
   }
   await writeFile(outputPath, generated, 'utf8');
   return { entries, changed: true };

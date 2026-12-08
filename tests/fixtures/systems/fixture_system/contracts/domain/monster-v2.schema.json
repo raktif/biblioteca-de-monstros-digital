@@ -1,0 +1,25 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://biblioteca-de-monstros-digital.local/schemas/fixture_system/monster-v2.schema.json",
+  "type": "object",
+  "required": ["id", "libraryId", "systemCode", "schemaKey", "schemaVersion", "name", "status", "image", "contentHash", "createdAt", "updatedAt", "rowVersion", "rating", "notes", "tags"],
+  "properties": {
+    "id": { "type": "string", "format": "uuid" },
+    "libraryId": { "type": "string", "format": "uuid" },
+    "systemCode": { "const": "fixture_system" },
+    "schemaKey": { "const": "fixture_system.monster" },
+    "schemaVersion": { "const": 2 },
+    "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+    "status": { "enum": ["active", "archived", "trashed"] },
+    "image": { "type": ["object", "null"] },
+    "contentHash": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+    "createdAt": { "type": "string" },
+    "updatedAt": { "type": "string" },
+    "rowVersion": { "type": "integer", "minimum": 1 },
+    "rating": { "type": "integer", "minimum": 0, "maximum": 100 },
+    "notes": { "type": "string" },
+    "tags": { "type": "array", "items": { "type": "string", "minLength": 1 }, "uniqueItems": true },
+    "migrationMarker": { "const": "migrated-v1-to-v2" }
+  },
+  "additionalProperties": false
+}

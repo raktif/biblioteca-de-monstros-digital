@@ -33,6 +33,8 @@ export interface MonsterListQuery {
   pageSize?: number;
 }
 export interface MonsterPage { items: MonsterSummary[]; total: number; page: number; pageSize: number }
+export interface MonsterExportReferencePage { items: MonsterExportReference[]; total: number; page: number; pageSize: number }
+export interface MonsterExportReference { id: string; name: string; status: 'active' | 'archived'; createdAt: string; updatedAt: string; rowVersion: number }
 export interface MonsterRecord { document: MonsterDocument; imageDataUrl: string | null }
 interface StoredMonster { document: MonsterDocument; imageDataUrl: string | null; previousStatus: 'active' | 'archived' | null }
 type MonsterInput = MonsterDocument;
@@ -80,17 +82,17 @@ function withHash<T extends MonsterDocument>(document: T): T {
   return copy;
 }
 
-function getBrowserLibrary(id: string, fallbackSystem: string): { systemCode: string; deletedAt: string | null } {
+function getBrowserLibrary(id: string): { systemCode: string; deletedAt: string | null } | null {
   try {
     const stored = globalThis.localStorage?.getItem('bmd.stage2.libraries');
     const library = stored ? (JSON.parse(stored) as { id: string; systemCode: string; deletedAt: string | null }[]).find((item) => item.id === id) : undefined;
-    if (library) return library;
+    if (library) return library.deletedAt ? null : library;
   } catch { /* use no mock parent when browser storage is unavailable */ }
-  return { systemCode: fallbackSystem, deletedAt: null };
+  return null;
 }
 
-async function summary(item: StoredMonster): Promise<MonsterSummary> {
-  const module = await registry.load(item.document.systemCode);
+async function summary(item: StoredMonster, systems: SystemRegistry): Promise<MonsterSummary> {
+  const module = await systems.load(item.document.systemCode);
   const projection = module.project(item.document);
   return {
     id: item.document.id,
@@ -123,12 +125,12 @@ function compareName(left: MonsterSummary, right: MonsterSummary, direction: 'as
   return byName || left.createdAt.localeCompare(right.createdAt) || left.id.localeCompare(right.id);
 }
 
-export async function queryMonsters(input: MonsterListQuery): Promise<MonsterPage> {
+export async function queryMonsters(input: MonsterListQuery, systems: SystemRegistry = registry): Promise<MonsterPage> {
   const query = { search: '', facets: {}, favoriteOnly: false, sortDirection: 'asc' as const, page: 0, pageSize: 100, ...input };
   if (isTauri()) return invoke<MonsterPage>('monster_list', { query });
   const all = await Promise.all(readBrowserMonsters()
     .filter((item) => item.document.libraryId === query.libraryId && (query.status === 'all' || item.document.status === query.status))
-    .map(summary));
+    .map((item) => summary(item, systems)));
   const needle = normalizeSearch(query.search);
   const filtered = all.filter((row) => (!needle || normalizeSearch([row.name, row.secondaryLabel ?? '', ...(row.searchText ?? [])].join(' ')).includes(needle))
     && (!query.favoriteOnly || row.favorite)
@@ -151,6 +153,65 @@ export async function listMonsters(libraryId: string, status: MonsterStatus | 'a
   return items;
 }
 
+function compareExportReferences(left: MonsterExportReference, right: MonsterExportReference): number {
+  const sortName = (name: string) => name.trim().normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLocaleLowerCase('en-US').replace(/\s+/g, ' ');
+  const a = sortName(left.name);
+  const b = sortName(right.name);
+  return (a < b ? -1 : a > b ? 1 : 0)
+    || left.createdAt.localeCompare(right.createdAt)
+    || left.id.localeCompare(right.id);
+}
+
+function throwIfExportReferencesAborted(signal?: AbortSignal): void {
+  if (!signal?.aborted) return;
+  const error = new Error('PACKAGE_EXPORT_CANCELLED');
+  error.name = 'AbortError';
+  throw error;
+}
+
+/** Returns only export metadata. Native queries page database columns without images or projections. */
+export async function listMonsterExportReferences(libraryId: string, signal?: AbortSignal): Promise<MonsterExportReference[]> {
+  const references: MonsterExportReference[] = [];
+  throwIfExportReferencesAborted(signal);
+  if (isTauri()) {
+    for (const status of ['active', 'archived'] as const) {
+      let page = 0;
+      let total = 0;
+      do {
+        throwIfExportReferencesAborted(signal);
+        const result = await invoke<MonsterExportReferencePage>('monster_export_reference_page', {
+          query: { libraryId, status, page, pageSize: 100 },
+        });
+        throwIfExportReferencesAborted(signal);
+        references.push(...result.items);
+        total = result.total;
+        page += 1;
+      } while (page * 100 < total);
+    }
+  } else {
+    // Browser storage is an in-memory JSON collection; scan it once and project metadata only.
+    // Do not call queryMonsters here: it creates image/facet/search summaries for every row per page.
+    throwIfExportReferencesAborted(signal);
+    const storedMonsters = readBrowserMonsters();
+    throwIfExportReferencesAborted(signal);
+    for (const item of storedMonsters) {
+      const { document } = item;
+      if (document.libraryId !== libraryId || (document.status !== 'active' && document.status !== 'archived')) continue;
+      references.push({
+        id: document.id,
+        name: document.name,
+        status: document.status,
+        createdAt: document.createdAt,
+        updatedAt: document.updatedAt,
+        rowVersion: document.rowVersion ?? 1,
+      });
+    }
+  }
+  throwIfExportReferencesAborted(signal);
+  references.sort(compareExportReferences);
+  return references;
+}
+
 export async function getMonster(id: string): Promise<MonsterRecord> {
   if (isTauri()) return invoke<MonsterRecord>('monster_get', { id });
   const item = readBrowserMonsters().find((candidate) => candidate.document.id === id && candidate.document.status !== 'trashed');
@@ -158,16 +219,36 @@ export async function getMonster(id: string): Promise<MonsterRecord> {
   return { document: structuredClone(item.document), imageDataUrl: item.imageDataUrl };
 }
 
-export async function createMonster(libraryId: string, document: MonsterInput, imageDataUrl: string | null): Promise<MonsterRecord> {
-  const module = await registry.load(document.systemCode);
-  const validation = module.validateDocument(document);
-  if (!validation.valid) throw { code: 'MONSTER_SCHEMA_INVALID', message: validation.issues.map((issue) => issue.message).join('\n') };
+export async function createMonster(libraryId: string, document: MonsterInput, imageDataUrl: string | null, systems: SystemRegistry = registry): Promise<MonsterRecord> {
+  const module = await systems.load(document.systemCode);
   if (isTauri()) return invoke<MonsterRecord>('monster_create', { libraryId, document, imageDataUrl });
-  const library = getBrowserLibrary(libraryId, document.systemCode);
-  if (library.deletedAt) throw { code: 'LIBRARY_NOT_FOUND', message: 'A biblioteca está na lixeira.' };
+  const library = getBrowserLibrary(libraryId);
+  if (!library) throw { code: 'LIBRARY_NOT_FOUND', message: 'A biblioteca nao foi encontrada ou esta na lixeira.' };
   if (library.systemCode !== document.systemCode) throw { code: 'MONSTER_SYSTEM_MISMATCH', message: 'O sistema da ficha precisa corresponder ao sistema da biblioteca.' };
+  const descriptor = module.descriptor.monster;
+  if (document.schemaKey !== descriptor.schemaKey) {
+    throw { code: 'MONSTER_SCHEMA_INVALID', message: 'A chave de schema da ficha nao corresponde ao sistema.' };
+  }
+  if (!Number.isInteger(document.schemaVersion) || !descriptor.supportedSchemaVersions.includes(document.schemaVersion)) {
+    throw { code: 'MONSTER_SCHEMA_INVALID', message: 'A versao de schema da ficha nao e suportada.' };
+  }
+  if (document.schemaVersion > descriptor.currentSchemaVersion) {
+    throw { code: 'MONSTER_SCHEMA_INVALID', message: 'A versao de schema da ficha e mais recente que a suportada.' };
+  }
+  const sourceValidation = module.validateDocument(document);
+  if (!sourceValidation.valid) throw { code: 'MONSTER_SCHEMA_INVALID', message: sourceValidation.issues.map((issue) => issue.message).join('\n') };
+  const migrated = document.schemaVersion < descriptor.currentSchemaVersion
+    ? module.migrateDocument(document, document.schemaVersion)
+    : document;
+  if (migrated.systemCode !== module.descriptor.code
+    || migrated.schemaKey !== descriptor.schemaKey
+    || migrated.schemaVersion !== descriptor.currentSchemaVersion) {
+    throw { code: 'MONSTER_SCHEMA_INVALID', message: 'A migracao nao produziu o cabecalho de schema vigente.' };
+  }
+  const validation = module.validateDocument(migrated);
+  if (!validation.valid) throw { code: 'MONSTER_SCHEMA_INVALID', message: validation.issues.map((issue) => issue.message).join('\n') };
   const now = new Date().toISOString();
-  const saved = withHash({ ...document, id: crypto.randomUUID(), libraryId, schemaKey: `${document.systemCode}.monster`, schemaVersion: 1, status: 'active', image: null, createdAt: now, updatedAt: now, rowVersion: 1 } as MonsterDocument);
+  const saved = withHash({ ...migrated, id: crypto.randomUUID(), libraryId, status: 'active', image: null, createdAt: now, updatedAt: now, rowVersion: 1 } as MonsterDocument);
   const updated = [...readBrowserMonsters(), { document: saved, imageDataUrl, previousStatus: null }];
   writeBrowserMonsters(updated);
   syncBrowserLibraryCounts(libraryId, updated);

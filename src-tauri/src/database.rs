@@ -1,4 +1,7 @@
-use std::{path::PathBuf, time::Duration};
+use std::{
+    path::{Path, PathBuf},
+    time::Duration,
+};
 
 use sqlx::{
     AssertSqlSafe, SqlitePool,
@@ -62,6 +65,12 @@ impl AppState {
         ];
         for directory in &directories {
             std::fs::create_dir_all(directory)?;
+        }
+        if let Err(error) = cleanup_pending_migration_snapshots(&database_dir) {
+            log::warn!(
+                "N\u{00e3}o foi poss\u{00ed}vel limpar snapshots tempor\u{00e1}rios de migra\u{00e7}\u{00e3}o: {}",
+                error.kind()
+            );
         }
 
         let database_path = database_dir.join("library.db");
@@ -144,6 +153,42 @@ impl AppState {
         crate::monster_projection::ensure_ready(&pool).await?;
         libraries::run_startup_maintenance(&pool, &self.app_data_dir).await
     }
+}
+
+fn is_pending_migration_snapshot_name(name: &str) -> bool {
+    let Some(name) = name
+        .strip_prefix(".library.db.backup-before-migration-v")
+        .and_then(|name| name.strip_suffix(".pending"))
+    else {
+        return false;
+    };
+    let Some((from_version, remainder)) = name.split_once("-to-v") else {
+        return false;
+    };
+    let Some((to_version, id)) = remainder.split_once('-') else {
+        return false;
+    };
+    !from_version.is_empty()
+        && from_version.bytes().all(|byte| byte.is_ascii_digit())
+        && !to_version.is_empty()
+        && to_version.bytes().all(|byte| byte.is_ascii_digit())
+        && uuid::Uuid::parse_str(id).is_ok_and(|uuid| uuid.to_string() == id)
+}
+
+fn cleanup_pending_migration_snapshots(database_dir: &Path) -> std::io::Result<()> {
+    if !database_dir.exists() {
+        return Ok(());
+    }
+    for entry in std::fs::read_dir(database_dir)? {
+        let entry = entry?;
+        if !is_pending_migration_snapshot_name(&entry.file_name().to_string_lossy())
+            || !entry.file_type()?.is_dir()
+        {
+            continue;
+        }
+        std::fs::remove_dir_all(entry.path())?;
+    }
+    Ok(())
 }
 
 pub async fn sync_system_catalog(pool: &SqlitePool, registry: &SystemRegistry) -> AppResult<()> {
@@ -285,6 +330,67 @@ mod tests {
             .unwrap()
     }
 
+    #[test]
+    fn startup_cleanup_removes_only_exact_orphaned_migration_snapshots() {
+        let root =
+            std::env::temp_dir().join(format!("bmd-pending-cleanup-{}", uuid::Uuid::new_v4()));
+        let database_dir = root.join("data");
+        std::fs::create_dir_all(&database_dir).unwrap();
+        let orphan = database_dir.join(format!(
+            ".library.db.backup-before-migration-v1-to-v2-{}.pending",
+            uuid::Uuid::new_v4()
+        ));
+        std::fs::create_dir_all(orphan.join("images")).unwrap();
+        std::fs::write(orphan.join("images/main.webp"), b"partial").unwrap();
+
+        let published = database_dir.join(format!(
+            "library.db.backup-before-migration-v1-to-v2-{}",
+            uuid::Uuid::new_v4()
+        ));
+        std::fs::create_dir_all(published.join("images")).unwrap();
+        std::fs::write(published.join("images/main.webp"), b"published").unwrap();
+        let active_database = database_dir.join("library.db");
+        std::fs::write(&active_database, b"active database").unwrap();
+        let malformed =
+            database_dir.join(".library.db.backup-before-migration-v1-to-v2-not-a-uuid.pending");
+        std::fs::create_dir(&malformed).unwrap();
+        let simple_uuid = database_dir.join(
+            ".library.db.backup-before-migration-v1-to-v2-aaaaaaaaaaaa4aaa8aaaaaaaaaaaaaaa.pending",
+        );
+        std::fs::create_dir(&simple_uuid).unwrap();
+        let uppercase_uuid = database_dir.join(
+            ".library.db.backup-before-migration-v1-to-v2-AAAAAAAA-AAAA-4AAA-8AAA-AAAAAAAAAAAA.pending",
+        );
+        std::fs::create_dir(&uppercase_uuid).unwrap();
+        let regular_file = database_dir.join(
+            ".library.db.backup-before-migration-v1-to-v2-bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb.pending",
+        );
+        std::fs::write(&regular_file, b"not a directory").unwrap();
+
+        super::cleanup_pending_migration_snapshots(&database_dir).unwrap();
+
+        assert!(
+            !orphan.exists(),
+            "exact pending snapshot directories are removed"
+        );
+        assert_eq!(
+            std::fs::read(published.join("images/main.webp")).unwrap(),
+            b"published"
+        );
+        assert_eq!(std::fs::read(active_database).unwrap(), b"active database");
+        assert!(malformed.exists(), "non-matching names are preserved");
+        assert!(
+            simple_uuid.exists(),
+            "non-canonical simple UUIDs are preserved"
+        );
+        assert!(uppercase_uuid.exists(), "uppercase UUIDs are preserved");
+        assert!(
+            regular_file.is_file(),
+            "a canonical name that is a file is preserved"
+        );
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
     async fn insert_legacy_monster(pool: &SqlitePool, system_code: &str) {
         let library_id = format!(
             "40000000-0000-4000-8000-{:012}",
@@ -321,6 +427,57 @@ mod tests {
             .execute(pool)
             .await
             .unwrap();
+    }
+
+    async fn insert_fixture_system_monsters(
+        pool: &SqlitePool,
+        count: usize,
+    ) -> Vec<(String, String)> {
+        let library_id = "40000000-0000-4000-8000-000000000099";
+        sqlx::query("INSERT INTO libraries (id, system_code, name, sort_name, created_at, updated_at) VALUES (?, 'fixture_system', 'Unavailable Fixture Library', 'unavailable fixture library', '2026-12-04T00:00:00Z', '2026-12-04T00:00:00Z')")
+            .bind(library_id)
+            .execute(pool)
+            .await
+            .unwrap();
+
+        let mut records = Vec::with_capacity(count);
+        for index in 0..count {
+            let id = format!("00000000-0000-4000-8000-{index:012x}");
+            let document = serde_json::json!({
+                "id": id,
+                "libraryId": library_id,
+                "systemCode": "fixture_system",
+                "schemaKey": "fixture_system.monster",
+                "schemaVersion": 1,
+                "name": format!("Fixture Monster {index}"),
+                "status": "active",
+                "image": null,
+                "contentHash": "0000000000000000000000000000000000000000000000000000000000000000",
+                "createdAt": "2026-12-04T00:00:00Z",
+                "updatedAt": "2026-12-04T00:00:00Z",
+                "rowVersion": 1,
+                "rating": 4,
+                "notes": "preserve exactly",
+                "tags": ["fixture"]
+            });
+            // Keep non-canonical surrounding whitespace so the test proves byte preservation,
+            // not merely JSON-value equality.
+            let document_json = format!(" \n{}\t", serde_json::to_string(&document).unwrap());
+            sqlx::query("INSERT INTO monsters (id, library_id, name, sort_name, status, schema_key, schema_version, document_json, content_hash, created_at, updated_at, row_version) VALUES (?, ?, ?, ?, 'active', 'fixture_system.monster', 1, ?, ?, ?, ?, 1)")
+                .bind(&id)
+                .bind(library_id)
+                .bind(format!("Fixture Monster {index}"))
+                .bind(format!("fixture monster {index:012}"))
+                .bind(&document_json)
+                .bind("0".repeat(64))
+                .bind("2026-12-04T00:00:00Z")
+                .bind("2026-12-04T00:00:00Z")
+                .execute(pool)
+                .await
+                .unwrap();
+            records.push((id, document_json));
+        }
+        records
     }
 
     fn fixture_path_contents(path: &str) -> &'static str {
@@ -403,8 +560,10 @@ mod tests {
             .execute(&pool)
             .await
             .unwrap();
-        let mut add2e: serde_json::Value =
-            serde_json::from_str(include_str!("../../systems/add2e/fixtures/valid-monster.json")).unwrap();
+        let mut add2e: serde_json::Value = serde_json::from_str(include_str!(
+            "../../systems/add2e/fixtures/valid-monster.json"
+        ))
+        .unwrap();
         add2e["libraryId"] = serde_json::json!(add2e_library);
         add2e["rowVersion"] = serde_json::json!(1);
         sqlx::query("INSERT INTO monsters (id, library_id, name, sort_name, status, schema_key, schema_version, document_json, content_hash, created_at, updated_at, row_version) VALUES (?, ?, ?, ?, 'active', 'add2e.monster', 1, ?, ?, ?, ?, 1)")
@@ -667,6 +826,133 @@ mod tests {
                 .await
                 .unwrap();
         assert_eq!(documents_after, documents_before);
+    }
+
+    #[tokio::test]
+    async fn unavailable_system_does_not_block_backfill_and_returning_module_rebuilds_projections()
+    {
+        let pool = test_pool().await;
+        super::MIGRATOR.run(&pool).await.unwrap();
+
+        // Seed the unavailable module in the catalog, then simulate a build without it.
+        let fixture_registry = SystemRegistry::new(&FIXTURE_MODULES);
+        super::sync_system_catalog(&pool, &fixture_registry)
+            .await
+            .unwrap();
+        super::sync_system_catalog(&pool, system_registry::registry())
+            .await
+            .unwrap();
+
+        // More unavailable rows than one batch sort before an installed system. This guards
+        // against a skipped first page starving records later in the collection.
+        let fixture_records = insert_fixture_system_monsters(&pool, 205).await;
+        insert_legacy_monster(&pool, "add2e").await;
+        let documents_before: Vec<(String, String)> =
+            sqlx::query_as("SELECT id, document_json FROM monsters ORDER BY id")
+                .fetch_all(&pool)
+                .await
+                .unwrap();
+
+        // Recover databases where an earlier build incorrectly made a missing module a
+        // global deterministic backfill failure.
+        let legacy_failure = serde_json::json!({
+            "monsterId": fixture_records[0].0,
+            "systemCode": "fixture_system",
+            "errorCode": "SYSTEM_NOT_INSTALLED",
+            "message": "The module is not installed.",
+            "failedAt": "2026-12-04T00:00:00Z",
+            "correlationId": "legacy-missing-module"
+        });
+        sqlx::query("INSERT INTO app_meta (key, value) VALUES ('projection_backfill_v1_state', 'failed') ON CONFLICT(key) DO UPDATE SET value = excluded.value")
+            .execute(&pool)
+            .await
+            .unwrap();
+        sqlx::query("INSERT INTO app_meta (key, value) VALUES ('projection_backfill_v1_failure', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value")
+            .bind(legacy_failure.to_string())
+            .execute(&pool)
+            .await
+            .unwrap();
+
+        assert!(
+            crate::monster_projection::run_backfill(&pool, system_registry::registry())
+                .await
+                .unwrap()
+        );
+        assert_eq!(
+            crate::monster_projection::status(&pool)
+                .await
+                .unwrap()
+                .state,
+            "complete",
+            "the installed portion of the collection is ready"
+        );
+        crate::monster_projection::ensure_ready(&pool)
+            .await
+            .expect("an unavailable module must not put other libraries in read-only mode");
+
+        let available_indexed: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM monster_index mi JOIN monsters m ON m.id = mi.monster_id JOIN libraries l ON l.id = m.library_id WHERE l.system_code = 'add2e'",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(available_indexed, 1, "later installed rows are not starved");
+        let unavailable_indexed: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM monster_index mi JOIN monsters m ON m.id = mi.monster_id JOIN libraries l ON l.id = m.library_id WHERE l.system_code = 'fixture_system'",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(
+            unavailable_indexed, 0,
+            "unavailable records remain unprojected"
+        );
+        let unavailable_system_enabled: i64 =
+            sqlx::query_scalar("SELECT enabled FROM systems WHERE code = 'fixture_system'")
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        assert_eq!(
+            unavailable_system_enabled, 0,
+            "catalog marks the module unavailable"
+        );
+        let docs_after_unavailable: Vec<(String, String)> =
+            sqlx::query_as("SELECT id, document_json FROM monsters ORDER BY id")
+                .fetch_all(&pool)
+                .await
+                .unwrap();
+        assert_eq!(docs_after_unavailable, documents_before);
+
+        // On the next run with the module present, the complete state is re-scanned for
+        // unprojected rows and both the text index and facets are reconstructed.
+        super::sync_system_catalog(&pool, &fixture_registry)
+            .await
+            .unwrap();
+        assert!(
+            crate::monster_projection::run_backfill(&pool, &fixture_registry)
+                .await
+                .unwrap()
+        );
+        let returning_indexed: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM monster_index mi JOIN monsters m ON m.id = mi.monster_id JOIN libraries l ON l.id = m.library_id WHERE l.system_code = 'fixture_system'",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(returning_indexed, fixture_records.len() as i64);
+        let returning_facets: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM monster_facets mf JOIN monsters m ON m.id = mf.monster_id JOIN libraries l ON l.id = m.library_id WHERE l.system_code = 'fixture_system' AND mf.facet_key = 'tag' AND mf.facet_value = 'fixture'",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(returning_facets, fixture_records.len() as i64);
+        let docs_after_return: Vec<(String, String)> =
+            sqlx::query_as("SELECT id, document_json FROM monsters ORDER BY id")
+                .fetch_all(&pool)
+                .await
+                .unwrap();
+        assert_eq!(docs_after_return, documents_before);
     }
 
     #[tokio::test]

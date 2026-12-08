@@ -180,7 +180,7 @@ pub fn project(document: &Value) -> AppResult<MonsterProjection> {
     if let Some(profiles) = profiles {
         search_text.extend(profiles.iter().filter_map(|profile| {
             profile
-                .get("name")
+                .get("label")
                 .and_then(Value::as_str)
                 .filter(|value| !value.trim().is_empty())
                 .map(str::to_owned)
@@ -236,7 +236,7 @@ fn required_string<'a>(document: &'a Value, key: &str) -> AppResult<&'a str> {
 mod tests {
     use serde_json::Value;
 
-    use super::validate_semantics;
+    use super::{project, validate_semantics};
 
     #[test]
     fn validates_shadowlords_fixture_and_cross_field_defense_rule() {
@@ -267,5 +267,54 @@ mod tests {
                 .message
                 .contains("HTML bruto não é permitido")
         );
+    }
+
+    #[test]
+    fn projection_matches_web_contract_for_labels_search_and_facets() {
+        let fixture: Value = serde_json::from_str(include_str!(
+            "../fixtures/valid-monster.json"
+        ))
+        .unwrap();
+        let projection = project(&fixture).unwrap();
+
+        assert_eq!(
+            projection.secondary_label.as_deref(),
+            Some("Humanoide monstruoso · guerreiro tribal")
+        );
+        assert_eq!(
+            projection.search_text,
+            vec![
+                "Bugbear",
+                "Humanoide monstruoso",
+                "guerreiro tribal",
+                "Vigia comum",
+                "Bugbear chefe",
+            ]
+        );
+        assert_eq!(
+            projection.facets,
+            vec![
+                crate::systems::MonsterFacet {
+                    key: "activity_period".into(),
+                    value: "night".into(),
+                },
+                crate::systems::MonsterFacet {
+                    key: "terrain".into(),
+                    value: "swamps".into(),
+                },
+            ]
+        );
+
+        for (label, included) in [
+            ("\u{0085}", false),
+            ("\u{2028}", false),
+            ("\u{feff}", true),
+            ("\u{001c}", true),
+            ("\u{0085}\u{001c}", true),
+        ] {
+            let mut document = fixture.clone();
+            document["profiles"][0]["label"] = serde_json::json!(label);
+            assert_eq!(project(&document).unwrap().search_text.contains(&label.to_owned()), included);
+        }
     }
 }

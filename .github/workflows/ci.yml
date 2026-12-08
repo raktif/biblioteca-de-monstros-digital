@@ -31,6 +31,12 @@ jobs:
         run: corepack pnpm install --frozen-lockfile
       - name: Conferir tipos gerados pelos schemas
         run: corepack pnpm schemas:check
+      - name: Conferir registro de sistemas
+        run: corepack pnpm systems:check
+      - name: Conferir contratos portáteis
+        run: corepack pnpm portable:check
+      - name: Conferir fronteiras arquiteturais
+        run: corepack pnpm architecture:check
       - name: Verificar TypeScript
         run: corepack pnpm check
       - name: Executar testes unitários
