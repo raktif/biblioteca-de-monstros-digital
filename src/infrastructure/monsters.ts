@@ -1,7 +1,7 @@
 import { invoke, isTauri } from '@tauri-apps/api/core';
 import { registeredSystems } from '../generated/system-registry';
 import { SystemRegistry } from '../core/systems/registry';
-import type { CoreMonsterDocument } from '../core/systems/system-module';
+import type { CoreMonsterDocument, RpgSystemModule } from '../core/systems/system-module';
 import { readFavoriteMonsterIds } from '../core/preferences/favorites';
 import { resolveActiveBrowserLibrary, updateBrowserLibraryMonsterCounts } from './libraries';
 
@@ -100,6 +100,56 @@ function withHash<T extends MonsterDocument>(document: T): T {
   for (const char of canonical(hashInput)) hash = Math.imul(hash ^ char.charCodeAt(0), 16777619) >>> 0;
   copy.contentHash = hash.toString(16).padStart(8, '0').repeat(8);
   return copy;
+}
+
+type MonsterWriteAuthority = Pick<MonsterDocument, 'systemCode' | 'schemaKey'>;
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return !!value && typeof value === 'object' && !Array.isArray(value);
+}
+
+function prepareBrowserWriteDocument(document: MonsterDocument, module: RpgSystemModule, authority?: MonsterWriteAuthority): MonsterDocument {
+  const source = structuredClone(document) as unknown;
+  if (!isRecord(source)) throw { code: 'MONSTER_SCHEMA_INVALID', message: 'O documento da ficha precisa ser um objeto.' };
+  const descriptor = module.descriptor;
+  const monsterDescriptor = descriptor.monster;
+  if (authority && source.systemCode !== authority.systemCode) {
+    throw { code: 'MONSTER_SYSTEM_MISMATCH', message: 'O sistema da ficha não pode ser alterado.' };
+  }
+  if (source.systemCode !== descriptor.code) {
+    throw { code: 'MONSTER_SYSTEM_MISMATCH', message: 'O sistema da ficha precisa corresponder ao módulo.' };
+  }
+  if (authority && source.schemaKey !== authority.schemaKey) {
+    throw { code: 'MONSTER_SCHEMA_INVALID', message: 'A chave de schema da ficha não pode ser alterada.' };
+  }
+  if (source.schemaKey !== monsterDescriptor.schemaKey) {
+    throw { code: 'MONSTER_SCHEMA_INVALID', message: 'A chave de schema da ficha não corresponde ao sistema.' };
+  }
+  if (!Number.isInteger(source.schemaVersion)) {
+    throw { code: 'MONSTER_SCHEMA_INVALID', message: 'A versão de schema da ficha é inválida.' };
+  }
+  const sourceVersion = source.schemaVersion as number;
+  if (!monsterDescriptor.supportedSchemaVersions.includes(sourceVersion)) {
+    throw { code: 'MONSTER_SCHEMA_INVALID', message: 'A versão de schema da ficha não é suportada.' };
+  }
+  if (sourceVersion > monsterDescriptor.currentSchemaVersion) {
+    throw { code: 'MONSTER_SCHEMA_INVALID', message: 'A versão de schema da ficha é mais recente que a suportada.' };
+  }
+
+  const sourceValidation = module.validateDocument(source);
+  if (!sourceValidation.valid) throw { code: 'MONSTER_SCHEMA_INVALID', message: sourceValidation.issues.map((issue) => issue.message).join('\n') };
+  const migrated = sourceVersion < monsterDescriptor.currentSchemaVersion
+    ? module.migrateDocument(source, sourceVersion) as unknown
+    : source;
+  if (!isRecord(migrated)
+    || migrated.systemCode !== descriptor.code
+    || migrated.schemaKey !== monsterDescriptor.schemaKey
+    || migrated.schemaVersion !== monsterDescriptor.currentSchemaVersion) {
+    throw { code: 'MONSTER_SCHEMA_INVALID', message: 'A migração não produziu o cabeçalho de schema vigente.' };
+  }
+  const currentValidation = module.validateDocument(migrated);
+  if (!currentValidation.valid) throw { code: 'MONSTER_SCHEMA_INVALID', message: currentValidation.issues.map((issue) => issue.message).join('\n') };
+  return migrated as unknown as MonsterDocument;
 }
 
 async function summary(item: StoredMonster, systems: SystemRegistry): Promise<MonsterSummary> {
@@ -231,33 +281,12 @@ export async function getMonster(id: string): Promise<MonsterRecord> {
 }
 
 export async function createMonster(libraryId: string, document: MonsterInput, imageDataUrl: string | null, systems: SystemRegistry = registry): Promise<MonsterRecord> {
-  const module = await systems.load(document.systemCode);
   if (isTauri()) return invoke<MonsterRecord>('monster_create', { libraryId, document, imageDataUrl });
+  const module = await systems.load(document.systemCode);
   const library = resolveActiveBrowserLibrary(libraryId);
   if (!library) throw { code: 'LIBRARY_NOT_FOUND', message: 'A biblioteca nao foi encontrada ou esta na lixeira.' };
   if (library.systemCode !== document.systemCode) throw { code: 'MONSTER_SYSTEM_MISMATCH', message: 'O sistema da ficha precisa corresponder ao sistema da biblioteca.' };
-  const descriptor = module.descriptor.monster;
-  if (document.schemaKey !== descriptor.schemaKey) {
-    throw { code: 'MONSTER_SCHEMA_INVALID', message: 'A chave de schema da ficha nao corresponde ao sistema.' };
-  }
-  if (!Number.isInteger(document.schemaVersion) || !descriptor.supportedSchemaVersions.includes(document.schemaVersion)) {
-    throw { code: 'MONSTER_SCHEMA_INVALID', message: 'A versao de schema da ficha nao e suportada.' };
-  }
-  if (document.schemaVersion > descriptor.currentSchemaVersion) {
-    throw { code: 'MONSTER_SCHEMA_INVALID', message: 'A versao de schema da ficha e mais recente que a suportada.' };
-  }
-  const sourceValidation = module.validateDocument(document);
-  if (!sourceValidation.valid) throw { code: 'MONSTER_SCHEMA_INVALID', message: sourceValidation.issues.map((issue) => issue.message).join('\n') };
-  const migrated = document.schemaVersion < descriptor.currentSchemaVersion
-    ? module.migrateDocument(document, document.schemaVersion)
-    : document;
-  if (migrated.systemCode !== module.descriptor.code
-    || migrated.schemaKey !== descriptor.schemaKey
-    || migrated.schemaVersion !== descriptor.currentSchemaVersion) {
-    throw { code: 'MONSTER_SCHEMA_INVALID', message: 'A migracao nao produziu o cabecalho de schema vigente.' };
-  }
-  const validation = module.validateDocument(migrated);
-  if (!validation.valid) throw { code: 'MONSTER_SCHEMA_INVALID', message: validation.issues.map((issue) => issue.message).join('\n') };
+  const migrated = prepareBrowserWriteDocument(document, module);
   const now = new Date().toISOString();
   const saved = withHash({ ...migrated, id: crypto.randomUUID(), libraryId, status: 'active', image: null, createdAt: now, updatedAt: now, rowVersion: 1 } as MonsterDocument);
   const updated = [...readBrowserMonsters(), { document: saved, imageDataUrl, previousStatus: null }];
@@ -266,18 +295,36 @@ export async function createMonster(libraryId: string, document: MonsterInput, i
   return { document: structuredClone(saved), imageDataUrl };
 }
 
-export async function updateMonster(id: string, document: MonsterInput, imageDataUrl: string | null, removeImage: boolean, expectedRowVersion: number): Promise<MonsterRecord> {
-  const module = await registry.load(document.systemCode);
-  const validation = module.validateDocument(document);
-  if (!validation.valid) throw { code: 'MONSTER_SCHEMA_INVALID', message: validation.issues.map((issue) => issue.message).join('\n') };
+export async function updateMonster(id: string, document: MonsterInput, imageDataUrl: string | null, removeImage: boolean, expectedRowVersion: number, systems: SystemRegistry = registry): Promise<MonsterRecord> {
   if (isTauri()) return invoke<MonsterRecord>('monster_update', { id, document, imageDataUrl, removeImage, expectedRowVersion });
+  if (removeImage && imageDataUrl !== null) {
+    throw { code: 'INVALID_IMAGE_OPERATION', message: 'Escolha uma imagem nova ou remova a imagem atual, mas não faça as duas ações juntas.' };
+  }
+  const initialItems = readBrowserMonsters();
+  const initial = initialItems.find((item) => item.document.id === id && item.document.status !== 'trashed');
+  if (!initial) throw { code: 'MONSTER_NOT_FOUND', message: 'Monstro não encontrado.' };
+  if ((initial.document.rowVersion ?? 1) !== expectedRowVersion) throw { code: 'CONFLICT_ROW_VERSION', message: 'A ficha foi alterada. Recarregue e tente novamente.' };
+  if (document.systemCode !== initial.document.systemCode) throw { code: 'MONSTER_SYSTEM_MISMATCH', message: 'O sistema da ficha não pode ser alterado.' };
+  const initialLibrary = resolveActiveBrowserLibrary(initial.document.libraryId);
+  if (!initialLibrary) throw { code: 'LIBRARY_NOT_FOUND', message: 'A biblioteca não foi encontrada ou está na lixeira.' };
+  if (initialLibrary.systemCode !== initial.document.systemCode) throw { code: 'MONSTER_SYSTEM_MISMATCH', message: 'O sistema da ficha precisa corresponder ao sistema da biblioteca.' };
+  const module = await systems.load(initial.document.systemCode);
+
+  // Registry loading is asynchronous; refresh the record before preparing or writing to avoid clobbering a newer edit.
   const items = readBrowserMonsters();
   const current = items.find((item) => item.document.id === id && item.document.status !== 'trashed');
   if (!current) throw { code: 'MONSTER_NOT_FOUND', message: 'Monstro não encontrado.' };
   if ((current.document.rowVersion ?? 1) !== expectedRowVersion) throw { code: 'CONFLICT_ROW_VERSION', message: 'A ficha foi alterada. Recarregue e tente novamente.' };
-  const now = new Date().toISOString();
   if (document.systemCode !== current.document.systemCode) throw { code: 'MONSTER_SYSTEM_MISMATCH', message: 'O sistema da ficha não pode ser alterado.' };
-  const saved = withHash({ ...document, id, libraryId: current.document.libraryId, status: current.document.status, image: null, createdAt: current.document.createdAt, updatedAt: now, rowVersion: expectedRowVersion + 1 });
+  const currentLibrary = resolveActiveBrowserLibrary(current.document.libraryId);
+  if (!currentLibrary) throw { code: 'LIBRARY_NOT_FOUND', message: 'A biblioteca não foi encontrada ou está na lixeira.' };
+  if (currentLibrary.systemCode !== current.document.systemCode) throw { code: 'MONSTER_SYSTEM_MISMATCH', message: 'O sistema da ficha precisa corresponder ao sistema da biblioteca.' };
+  const migrated = prepareBrowserWriteDocument(document, module, {
+    systemCode: current.document.systemCode,
+    schemaKey: current.document.schemaKey,
+  });
+  const now = new Date().toISOString();
+  const saved = withHash({ ...migrated, id, libraryId: current.document.libraryId, status: current.document.status, image: null, createdAt: current.document.createdAt, updatedAt: now, rowVersion: expectedRowVersion + 1 });
   const preview = removeImage ? null : imageDataUrl ?? current.imageDataUrl;
   writeBrowserMonsters(items.map((item) => item.document.id === id ? { ...item, document: saved, imageDataUrl: preview } : item));
   return { document: structuredClone(saved), imageDataUrl: preview };
