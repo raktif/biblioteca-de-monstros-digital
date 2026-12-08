@@ -3,7 +3,7 @@ import { registeredSystems } from '../generated/system-registry';
 import { SystemRegistry } from '../core/systems/registry';
 import type { CoreMonsterDocument } from '../core/systems/system-module';
 import { readFavoriteMonsterIds } from '../core/preferences/favorites';
-import { updateBrowserLibraryMonsterCounts } from './libraries';
+import { resolveActiveBrowserLibrary, updateBrowserLibraryMonsterCounts } from './libraries';
 
 export type MonsterDocument = CoreMonsterDocument;
 
@@ -41,18 +41,38 @@ type MonsterInput = MonsterDocument;
 
 const STORAGE_KEY = 'bmd.stage3.monsters';
 let memoryMonsters: StoredMonster[] = [];
+let preferMemoryMonsters = false;
 const registry = new SystemRegistry(registeredSystems);
 
 function readBrowserMonsters(): StoredMonster[] {
+  if (preferMemoryMonsters) return memoryMonsters;
   try {
-    const stored = globalThis.localStorage?.getItem(STORAGE_KEY);
-    return stored ? JSON.parse(stored) as StoredMonster[] : memoryMonsters;
-  } catch { return memoryMonsters; }
+    const storage = globalThis.localStorage;
+    if (!storage) return memoryMonsters;
+    const stored = storage.getItem(STORAGE_KEY);
+    if (!stored) return memoryMonsters;
+    memoryMonsters = JSON.parse(stored) as StoredMonster[];
+    return memoryMonsters;
+  } catch {
+    preferMemoryMonsters = true;
+    return memoryMonsters;
+  }
 }
 
 function writeBrowserMonsters(monsters: StoredMonster[]): void {
   memoryMonsters = monsters;
-  try { globalThis.localStorage?.setItem(STORAGE_KEY, JSON.stringify(monsters)); } catch { /* in-memory fallback */ }
+  try {
+    const storage = globalThis.localStorage;
+    if (!storage) {
+      preferMemoryMonsters = true;
+      return;
+    }
+    storage.setItem(STORAGE_KEY, JSON.stringify(monsters));
+    preferMemoryMonsters = false;
+  } catch {
+    preferMemoryMonsters = true;
+    // Vitest and restricted browser contexts use the in-memory fallback.
+  }
 }
 
 function syncBrowserLibraryCounts(libraryId: string, monsters = readBrowserMonsters()): void {
@@ -80,15 +100,6 @@ function withHash<T extends MonsterDocument>(document: T): T {
   for (const char of canonical(hashInput)) hash = Math.imul(hash ^ char.charCodeAt(0), 16777619) >>> 0;
   copy.contentHash = hash.toString(16).padStart(8, '0').repeat(8);
   return copy;
-}
-
-function getBrowserLibrary(id: string): { systemCode: string; deletedAt: string | null } | null {
-  try {
-    const stored = globalThis.localStorage?.getItem('bmd.stage2.libraries');
-    const library = stored ? (JSON.parse(stored) as { id: string; systemCode: string; deletedAt: string | null }[]).find((item) => item.id === id) : undefined;
-    if (library) return library.deletedAt ? null : library;
-  } catch { /* use no mock parent when browser storage is unavailable */ }
-  return null;
 }
 
 async function summary(item: StoredMonster, systems: SystemRegistry): Promise<MonsterSummary> {
@@ -222,7 +233,7 @@ export async function getMonster(id: string): Promise<MonsterRecord> {
 export async function createMonster(libraryId: string, document: MonsterInput, imageDataUrl: string | null, systems: SystemRegistry = registry): Promise<MonsterRecord> {
   const module = await systems.load(document.systemCode);
   if (isTauri()) return invoke<MonsterRecord>('monster_create', { libraryId, document, imageDataUrl });
-  const library = getBrowserLibrary(libraryId);
+  const library = resolveActiveBrowserLibrary(libraryId);
   if (!library) throw { code: 'LIBRARY_NOT_FOUND', message: 'A biblioteca nao foi encontrada ou esta na lixeira.' };
   if (library.systemCode !== document.systemCode) throw { code: 'MONSTER_SYSTEM_MISMATCH', message: 'O sistema da ficha precisa corresponder ao sistema da biblioteca.' };
   const descriptor = module.descriptor.monster;

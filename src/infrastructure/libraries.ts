@@ -31,21 +31,42 @@ interface LibraryInput {
 
 const STORAGE_KEY = 'bmd.stage2.libraries';
 let memoryLibraries: Library[] = [];
+let preferMemoryLibraries = false;
 
 function readBrowserLibraries(): Library[] {
+  if (preferMemoryLibraries) return memoryLibraries;
   try {
-    const value = globalThis.localStorage?.getItem(STORAGE_KEY);
-    return value ? (JSON.parse(value) as Library[]).map((item) => ({ ...item, cropX: item.cropX ?? 50, cropY: item.cropY ?? 50 })) : memoryLibraries;
+    const storage = globalThis.localStorage;
+    if (!storage) return memoryLibraries;
+    const value = storage.getItem(STORAGE_KEY);
+    if (!value) return memoryLibraries;
+    memoryLibraries = (JSON.parse(value) as Library[]).map((item) => ({ ...item, cropX: item.cropX ?? 50, cropY: item.cropY ?? 50 }));
+    return memoryLibraries;
   } catch {
+    preferMemoryLibraries = true;
     return memoryLibraries;
   }
+}
+
+/** Resolves an active browser library through the adapter's storage source. */
+export function resolveActiveBrowserLibrary(id: string): Pick<Library, 'id' | 'systemCode'> | null {
+  const library = readBrowserLibraries().find((item) => item.id === id);
+  if (!library || library.deletedAt) return null;
+  return { id: library.id, systemCode: library.systemCode };
 }
 
 function writeBrowserLibraries(libraries: Library[]): void {
   memoryLibraries = libraries;
   try {
-    globalThis.localStorage?.setItem(STORAGE_KEY, JSON.stringify(libraries));
+    const storage = globalThis.localStorage;
+    if (!storage) {
+      preferMemoryLibraries = true;
+      return;
+    }
+    storage.setItem(STORAGE_KEY, JSON.stringify(libraries));
+    preferMemoryLibraries = false;
   } catch {
+    preferMemoryLibraries = true;
     // Vitest and restricted browser contexts use the in-memory fallback.
   }
 }
