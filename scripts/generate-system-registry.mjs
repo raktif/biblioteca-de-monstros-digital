@@ -1,4 +1,4 @@
-import { readFile, readdir, realpath, stat, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, readdir, realpath, stat, writeFile } from 'node:fs/promises';
 import { dirname, isAbsolute, relative, resolve, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import Ajv2020 from 'ajv/dist/2020.js';
@@ -181,6 +181,27 @@ function quote(value) {
   return JSON.stringify(value);
 }
 
+function descriptorSource(manifest) {
+  const descriptor = {
+    manifestVersion: manifest.manifestVersion,
+    code: manifest.code,
+    displayName: manifest.displayName,
+    moduleVersion: manifest.moduleVersion,
+    monster: {
+      schemaKey: manifest.monster.schemaKey,
+      currentSchemaVersion: manifest.monster.currentSchemaVersion,
+      supportedSchemaVersions: manifest.monster.supportedSchemaVersions,
+    },
+    portable: manifest.portable,
+  };
+  return [
+    "import type { SystemDescriptor } from '../../../src/core/systems/system-module';",
+    '',
+    `export const systemDescriptor: SystemDescriptor = ${JSON.stringify(descriptor, null, 2).replace(/"([a-zA-Z_$][\w$]*)":/g, '$1:')};`,
+    '',
+  ].join('\n');
+}
+
 export function renderRegistry(entries, outputPath = defaultOutput) {
   const outputDirectory = dirname(resolve(outputPath));
   const lines = [
@@ -188,20 +209,17 @@ export function renderRegistry(entries, outputPath = defaultOutput) {
     "import type { SystemDescriptor } from '../core/systems/system-module';",
     '',
   ];
-  for (const [index, { manifest, systemRoot }] of entries.entries()) {
+  for (const [index, { systemRoot }] of entries.entries()) {
     const symbol = `systemDescriptor${index}`;
-    lines.push(`const ${symbol}: SystemDescriptor = ${JSON.stringify({
-      manifestVersion: manifest.manifestVersion,
-      code: manifest.code,
-      displayName: manifest.displayName,
-      moduleVersion: manifest.moduleVersion,
-      monster: {
-        schemaKey: manifest.monster.schemaKey,
-        currentSchemaVersion: manifest.monster.currentSchemaVersion,
-        supportedSchemaVersions: manifest.monster.supportedSchemaVersions,
-      },
-      portable: manifest.portable,
-    }, null, 2).replace(/"([a-zA-Z_$][\w$]*)":/g, '$1:')};`);
+    const descriptorFile = resolve(systemRoot, 'web/system-descriptor.generated.ts');
+    let descriptorImport = relative(outputDirectory, descriptorFile).split(sep).join('/');
+    if (!descriptorImport.startsWith('.')) descriptorImport = `./${descriptorImport}`;
+    descriptorImport = descriptorImport.replace(/\.ts$/, '');
+    lines.push(`import { systemDescriptor as ${symbol} } from ${quote(descriptorImport)};`);
+  }
+  lines.push('');
+  for (const [index, { systemRoot }] of entries.entries()) {
+    const symbol = `systemDescriptor${index}`;
     const moduleFile = resolve(systemRoot, 'web/index.ts');
     let importPath = relative(outputDirectory, moduleFile).split(sep).join('/');
     if (!importPath.startsWith('.')) importPath = `./${importPath}`;
@@ -223,11 +241,24 @@ export async function generateRegistry({ systemsRoot = defaultSystemsRoot, outpu
   const entries = await discoverSystems(systemsRoot);
   if (entries.length === 0) fail('nenhum manifest de sistema foi encontrado.');
   const generated = renderRegistry(entries, outputPath);
+  const generatedDescriptors = entries.map(({ manifest, systemRoot }) => ({
+    path: resolve(systemRoot, 'web/system-descriptor.generated.ts'),
+    content: descriptorSource(manifest),
+  }));
   if (checkOnly) {
     let existing = '';
     try { existing = await readFile(outputPath, 'utf8'); } catch { /* generated output is missing */ }
     if (existing.replace(/\r\n/g, '\n') !== generated) throw new Error('SYSTEM_REGISTRY_STALE: execute systems:generate.');
+    for (const descriptor of generatedDescriptors) {
+      let current = '';
+      try { current = await readFile(descriptor.path, 'utf8'); } catch { /* generated descriptor is missing */ }
+      if (current.replace(/\r\n/g, '\n') !== descriptor.content) throw new Error('SYSTEM_REGISTRY_STALE: execute systems:generate.');
+    }
     return { entries, changed: false };
+  }
+  for (const descriptor of generatedDescriptors) {
+    await mkdir(dirname(descriptor.path), { recursive: true });
+    await writeFile(descriptor.path, descriptor.content, 'utf8');
   }
   await writeFile(outputPath, generated, 'utf8');
   return { entries, changed: true };

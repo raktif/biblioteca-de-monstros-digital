@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { readFileSync } from 'node:fs';
 import { registeredSystems, systemDescriptors } from '../../src/generated/system-registry';
 import { SystemRegistry } from '../../src/core/systems/registry';
 
@@ -16,6 +17,19 @@ describe('registro gerado de sistemas', () => {
     const module = await registry.load('shadowlords3e');
     expect(module.descriptor.code).toBe('shadowlords3e');
     expect(module.descriptor.portable.writeFormatVersion).toBe(2);
+    expect(module.descriptor).toBe(registeredSystems.find(({ descriptor }) => descriptor.code === 'shadowlords3e')?.descriptor);
+    const isolatedRegistry = new SystemRegistry([{ descriptor: module.descriptor, load: async () => module }]);
+    expect(await isolatedRegistry.load('shadowlords3e')).toBe(module);
+    expect(isolatedRegistry.list()).toEqual([module.descriptor]);
+  });
+
+  it('módulos concretos não consultam o registry global para obter o próprio descriptor', () => {
+    for (const modulePath of ['systems/add2e/web/index.ts', 'systems/shadowlords3e/web/index.ts']) {
+      const source = readFileSync(modulePath, 'utf8');
+      expect(source).not.toContain('systemDescriptors');
+      expect(source).not.toContain('src/generated/system-registry');
+      expect(source).toContain('system-descriptor.generated');
+    }
   });
 
   it('rejeita códigos duplicados', () => {

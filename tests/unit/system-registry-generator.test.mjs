@@ -78,7 +78,10 @@ describe('descoberta dos manifests de sistema', () => {
     expect(second.changed).toBe(true);
     expect(await readFile(outputPath, 'utf8')).toBe(generated);
     expect(generated).toContain('import("../systems/alpha-system/web/index")');
-    expect(generated).toContain('writeFormatVersion: 1');
+    expect(generated).toContain('system-descriptor.generated');
+    const descriptor = await readFile(join(systemsRoot, 'alpha-system', 'web', 'system-descriptor.generated.ts'), 'utf8');
+    expect(descriptor).toContain('code: "alpha-system"');
+    expect(descriptor).toContain('writeFormatVersion: 1');
   });
 
   it('falha com schemaKey/schemaVersion duplicado e com fixture declarada ausente', async () => {
@@ -149,6 +152,11 @@ describe('descoberta dos manifests de sistema', () => {
     await expect(generateRegistry({ systemsRoot, outputPath, checkOnly: true })).rejects.toThrow('SYSTEM_REGISTRY_STALE');
     await mkdir(join(root, 'generated'));
     await writeFile(outputPath, 'stale');
+    await expect(generateRegistry({ systemsRoot, outputPath, checkOnly: true })).rejects.toThrow('SYSTEM_REGISTRY_STALE');
+    await generateRegistry({ systemsRoot, outputPath });
+    await expect(generateRegistry({ systemsRoot, outputPath, checkOnly: true })).resolves.toMatchObject({ changed: false });
+    const descriptorPath = join(systemsRoot, 'alpha-system', 'web', 'system-descriptor.generated.ts');
+    await writeFile(descriptorPath, 'stale descriptor');
     await expect(generateRegistry({ systemsRoot, outputPath, checkOnly: true })).rejects.toThrow('SYSTEM_REGISTRY_STALE');
     await generateRegistry({ systemsRoot, outputPath });
     await expect(generateRegistry({ systemsRoot, outputPath, checkOnly: true })).resolves.toMatchObject({ changed: false });

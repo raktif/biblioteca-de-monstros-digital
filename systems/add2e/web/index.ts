@@ -1,6 +1,6 @@
 import { createElement, type ComponentType } from 'react';
 import './styles.css';
-import { systemDescriptors } from '../../../src/generated/system-registry';
+import { systemDescriptor as descriptor } from './system-descriptor.generated';
 import { MonsterForm } from './ui/MonsterForm';
 import { MonsterSheet } from './ui/MonsterSheet';
 import { validateAdd2eMonster } from './validation';
@@ -13,9 +13,6 @@ import { mapPortableAdd2e } from './portable-v1/import-mapper';
 import { validatePortableAdd2e } from './portable-v1/validation';
 import type { Add2EMonster } from './generated/monster-v1';
 import { validatePortableFormat2DataV1 } from './generated/validators';
-
-const descriptor = systemDescriptors.find((entry) => entry.code === 'add2e');
-if (!descriptor) throw new Error('SYSTEM_MANIFEST_INVALID: descritor add2e ausente do registry gerado.');
 
 const Editor: ComponentType<SystemEditorProps<Add2EMonster>> = (props) => {
   const initial = props.initial;

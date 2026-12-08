@@ -1,6 +1,6 @@
 import { createElement, type ComponentType } from 'react';
 import './styles.css';
-import { systemDescriptors } from '../../../src/generated/system-registry';
+import { systemDescriptor as descriptor } from './system-descriptor.generated';
 import { ShadowlordsMonsterForm } from './ui/MonsterForm';
 import { ShadowlordsMonsterSheet } from './ui/MonsterSheet';
 import { validateShadowlordsMonster } from './validation';
@@ -13,9 +13,6 @@ import { mapPortableShadowlords } from './portable-v1/import-mapper';
 import { validatePortableShadowlords } from './portable-v1/validation';
 import type { ShadowlordsMonster } from './generated/monster-v1';
 import { validatePortableFormat2DataV1 } from './generated/validators';
-
-const descriptor = systemDescriptors.find((entry) => entry.code === 'shadowlords3e');
-if (!descriptor) throw new Error('SYSTEM_MANIFEST_INVALID: descritor shadowlords3e ausente do registry gerado.');
 
 const Editor: ComponentType<SystemEditorProps<ShadowlordsMonster>> = (props) => {
   const initial = props.initial;
