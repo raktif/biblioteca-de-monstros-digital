@@ -31,12 +31,15 @@ interface LibraryInput {
 
 const STORAGE_KEY = 'bmd.stage2.libraries';
 let memoryLibraries: Library[] = [];
+let preferMemoryLibraries = false;
 
 function readBrowserLibraries(): Library[] {
+  if (preferMemoryLibraries) return memoryLibraries;
   try {
     const value = globalThis.localStorage?.getItem(STORAGE_KEY);
     return value ? (JSON.parse(value) as Library[]).map((item) => ({ ...item, cropX: item.cropX ?? 50, cropY: item.cropY ?? 50 })) : memoryLibraries;
   } catch {
+    preferMemoryLibraries = true;
     return memoryLibraries;
   }
 }
@@ -45,7 +48,9 @@ function writeBrowserLibraries(libraries: Library[]): void {
   memoryLibraries = libraries;
   try {
     globalThis.localStorage?.setItem(STORAGE_KEY, JSON.stringify(libraries));
+    preferMemoryLibraries = false;
   } catch {
+    preferMemoryLibraries = true;
     // Vitest and restricted browser contexts use the in-memory fallback.
   }
 }
@@ -77,6 +82,11 @@ function browserCreate(input: LibraryInput): Library {
 
 export async function listLibraries(): Promise<Library[]> {
   return isTauri() ? invoke<Library[]>('library_list') : sortLibraries(readBrowserLibraries().filter((item) => !item.deletedAt));
+}
+
+/** Resolves an active browser-adapter library from the same storage fallback used by list/create. */
+export function getActiveBrowserLibrary(id: string): Library | null {
+  return readBrowserLibraries().find((item) => item.id === id && !item.deletedAt) ?? null;
 }
 
 export function updateBrowserLibraryMonsterCounts(id: string, activeMonsterCount: number, totalMonsterCount: number): void {

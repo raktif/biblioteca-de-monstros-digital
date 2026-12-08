@@ -1,6 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
-  createLibrary, deleteLibraryPermanently, listLibraries, listTrashedLibraries,
+  createLibrary, deleteLibraryPermanently, getActiveBrowserLibrary, listLibraries, listTrashedLibraries,
   moveLibraryToTrash, restoreLibrary, updateLibrary,
 } from '../../src/infrastructure/libraries';
 
@@ -31,5 +31,18 @@ describe('bibliotecas no adaptador de navegador', () => {
     await updateLibrary(library.id, { name: library.name, systemCode: library.systemCode, cropX: 28, cropY: 74 }, library.rowVersion, false);
     const reopened = (await listLibraries()).find((item) => item.id === library.id);
     expect(reopened).toMatchObject({ cropX: 28, cropY: 74 });
+  });
+
+  it('resolves libraries from memory when browser storage is unavailable', async () => {
+    vi.stubGlobal('localStorage', {
+      getItem: () => { throw new Error('storage unavailable'); },
+      setItem: () => { throw new Error('storage unavailable'); },
+    });
+    try {
+      const library = await createLibrary({ name: 'Biblioteca em memória', systemCode: 'add2e' });
+      expect(getActiveBrowserLibrary(library.id)).toEqual(library);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

@@ -1084,28 +1084,28 @@ async fn backup_before_document_schema_migration(
     .await;
 
     if let Err(error) = result {
-        if let Err(cleanup_error) = fs::remove_dir_all(&staging_path) {
-            if cleanup_error.kind() != std::io::ErrorKind::NotFound {
-                log::error!(
-                    "Falha ao remover snapshot incompleto de migração ({}): {}",
-                    staging_path.display(),
-                    cleanup_error.kind()
-                );
-            }
+        if let Err(cleanup_error) = fs::remove_dir_all(&staging_path)
+            && cleanup_error.kind() != std::io::ErrorKind::NotFound
+        {
+            log::error!(
+                "Falha ao remover snapshot incompleto de migração ({}): {}",
+                staging_path.display(),
+                cleanup_error.kind()
+            );
         }
         return Err(error);
     }
 
     // Publish the database and its matching image tree as one recoverable directory.
     if let Err(error) = fs::rename(&staging_path, &snapshot_path) {
-        if let Err(cleanup_error) = fs::remove_dir_all(&staging_path) {
-            if cleanup_error.kind() != std::io::ErrorKind::NotFound {
-                log::error!(
-                    "Falha ao remover snapshot não publicado de migração ({}): {}",
-                    staging_path.display(),
-                    cleanup_error.kind()
-                );
-            }
+        if let Err(cleanup_error) = fs::remove_dir_all(&staging_path)
+            && cleanup_error.kind() != std::io::ErrorKind::NotFound
+        {
+            log::error!(
+                "Falha ao remover snapshot não publicado de migração ({}): {}",
+                staging_path.display(),
+                cleanup_error.kind()
+            );
         }
         return Err(error.into());
     }
