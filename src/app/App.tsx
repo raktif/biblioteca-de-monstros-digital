@@ -57,7 +57,12 @@ function App({ systems = registeredSystems }: { systems?: readonly RegisteredSys
   const [recoveryFailure, setRecoveryFailure] = useState<RuntimeInfo['projectionFailure']>(null);
   const [backupOpening, setBackupOpening] = useState(false);
   const [error, setError] = useState('');
-  const [notice, setNotice] = useState('');
+  const [notice, setNoticeMessage] = useState('');
+  const [noticeWarnings, setNoticeWarnings] = useState<string[]>([]);
+  function setNotice(message: string, warnings: string[] = []) {
+    setNoticeMessage(message);
+    setNoticeWarnings(warnings);
+  }
   const [deleteName, setDeleteName] = useState('');
   const [pendingClose, setPendingClose] = useState(false);
   const [cropEditorOpen, setCropEditorOpen] = useState(false);
@@ -266,7 +271,7 @@ function App({ systems = registeredSystems }: { systems?: readonly RegisteredSys
         : await createMonster(selected.id, document, imageDataUrl, systemRegistry);
       setMonsterEditor(false); setMonsterDraft(null); setMonsterRecord(saved); setMonsterStatusView(saved.document.status);
       await refreshMonsterRows(selected.id, saved.document.status);
-      setNotice(monsterEditor ? 'Ficha atualizada.' : 'Monstro cadastrado.');
+      setNotice(monsterEditor ? 'Ficha atualizada.' : 'Monstro cadastrado.', saved.validationNotices ?? []);
       await refresh();
     } catch (reason) { setMonsterError(errorMessage(reason)); }
     finally { setMonsterSaving(false); }
@@ -303,7 +308,7 @@ function App({ systems = registeredSystems }: { systems?: readonly RegisteredSys
 
   async function completePortableImport(report: ImportReport) {
     setPortableImportMode(null);
-    setNotice(`${report.importedMonsterCount} monstro(s) importado(s)${report.renamedMonsterCount ? `; ${report.renamedMonsterCount} recebeu(ram) nome ajustado` : ''}.`);
+    setNotice(`${report.importedMonsterCount} monstro(s) importado(s)${report.renamedMonsterCount ? `; ${report.renamedMonsterCount} recebeu(ram) nome ajustado` : ''}.`, [...report.warnings, ...(report.infos ?? [])]);
     await refresh();
     if (report.createdLibraryId) {
       const importedLibrary = (await listLibraries()).find((library) => library.id === report.createdLibraryId);
@@ -362,7 +367,7 @@ function App({ systems = registeredSystems }: { systems?: readonly RegisteredSys
     <main className="main-content">
       <header className="topbar"><span>BESTIÁRIO · {page === 'trash' ? 'LIXEIRA' : page === 'detail' ? 'BIBLIOTECA' : 'COLEÇÃO'}</span><button type="button" className="color-mode-toggle" role="switch" aria-checked={colorMode === 'night'} aria-label={`Modo ${colorMode === 'night' ? 'noturno' : 'diurno'} ativo. Alternar para modo ${colorMode === 'night' ? 'diurno' : 'noturno'}`} title={`Alternar para modo ${colorMode === 'night' ? 'diurno' : 'noturno'}`} onClick={toggleColorMode}><span className="color-mode-icon sun-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.7"/><path d="M12 2v2.1m0 15.8V22M4.93 4.93l1.49 1.49m11.16 11.16 1.49 1.49M2 12h2.1m15.8 0H22M4.93 19.07l1.49-1.49M17.58 6.42l1.49-1.49"/></svg></span><span className="color-mode-track" aria-hidden="true"><span className="color-mode-thumb" /></span><span className="color-mode-icon moon-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M20.3 15.2A8.4 8.4 0 0 1 8.8 3.7 8.5 8.5 0 1 0 20.3 15.2Z"/></svg></span></button></header>
       {error && !editing && <div className="alert" role="alert">{error}<button onClick={() => setError('')} aria-label="Fechar">×</button></div>}
-      {notice && <div className="notice" role="status">{notice}<button onClick={() => setNotice('')} aria-label="Fechar">×</button></div>}
+      {notice && <div className="notice" role="status"><span>{notice}</span>{noticeWarnings.length > 0 && <ul aria-label="Avisos e informações da operação">{noticeWarnings.map((message, index) => <li key={`${index}-${message}`}>{message}</li>)}</ul>}<button onClick={() => setNotice('')} aria-label="Fechar">×</button></div>}
 
       {page === 'libraries' && !selected && <section className="page-section">
         <div className="page-heading"><div><p className="kicker">SEU ACERVO</p><h1>Bibliotecas</h1><p className="subtitle">Organize seus monstros por sistema e campanha.</p></div><div className="page-heading-actions"><button className="secondary-button portable-action" disabled={readOnly} onClick={() => setPortableImportMode('library')}><span aria-hidden="true">↧</span> Importar biblioteca</button><button className="primary-button" disabled={readOnly} onClick={beginCreate}>＋ <span>Nova biblioteca</span></button></div></div>

@@ -57,13 +57,18 @@ export interface ImportContext {
   nextId(): string;
 }
 
+export type ValidationSeverity = 'error' | 'warning' | 'info';
+
 export interface ValidationIssue {
   code: string;
   path: string;
   message: string;
+  /** Omitted severity is treated as `error` for compatibility with existing modules. */
+  severity?: ValidationSeverity;
 }
 
 export interface ContractValidation {
+  /** False blocks the operation. Warning- and info-only results must set this to true. */
   valid: boolean;
   issues: ValidationIssue[];
 }
