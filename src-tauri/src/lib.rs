@@ -168,6 +168,7 @@ pub fn run() {
             libraries::library_delete_permanently,
             libraries::library_trash_list,
             monsters::monster_list,
+            monsters::monster_export_reference_page,
             monsters::monster_get,
             monsters::monster_create,
             monsters::portable_import_batch,

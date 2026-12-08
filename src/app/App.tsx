@@ -65,6 +65,7 @@ function App({ systems = registeredSystems }: { systems?: readonly RegisteredSys
   const [portableImportMode, setPortableImportMode] = useState<PortableImportMode | null>(null);
   const [exportProgress, setExportProgress] = useState<ExportProgress | null>(null);
   const monsterListRequest = useRef(0);
+  const exportAbortController = useRef<AbortController | null>(null);
   const selectedSystemUnavailable = !!selected && !systemRegistry.get(selected.systemCode);
 
   function toggleColorMode() {
@@ -315,12 +316,23 @@ function App({ systems = registeredSystems }: { systems?: readonly RegisteredSys
   async function exportSelectedLibrary() {
     if (!selected) return;
     setError('');
+    const controller = new AbortController();
+    exportAbortController.current = controller;
     setExportProgress({ completed: 0, total: selected.totalMonsterCount, currentMonsterName: null, message: 'Preparando exportação' });
     try {
-      const filename = await exportLibrary(selected.id, setExportProgress);
-      if (filename) setNotice(`Pacote da biblioteca salvo como “${filename}”.`);
+      const result = await exportLibrary(selected.id, setExportProgress, controller.signal);
+      if (result.cancelled) {
+        const names = result.savedParts.map((part) => part.filename).join(', ');
+        setNotice(result.savedParts.length
+          ? `Exportação cancelada após salvar ${result.savedParts.length} de ${result.partCount} partes: ${names}. Para retomar, reexporte e substitua os arquivos com os mesmos nomes.`
+          : 'Exportação cancelada; nenhum pacote foi salvo.');
+      } else if (result.savedParts.length === 1) {
+        setNotice(`Pacote da biblioteca salvo como “${result.savedParts[0].filename}”.`);
+      } else {
+        setNotice(`${result.savedParts.length} partes da biblioteca foram salvas: ${result.savedParts.map((part) => part.filename).join(', ')}.`);
+      }
     } catch (reason) { setError(errorMessage(reason)); }
-    finally { setExportProgress(null); }
+    finally { exportAbortController.current = null; setExportProgress(null); }
   }
 
   async function exportMonsterById(id: string, name: string) {
@@ -394,7 +406,7 @@ function App({ systems = registeredSystems }: { systems?: readonly RegisteredSys
     {pendingClose && <div className="modal-backdrop"><section className="dialog small-dialog" role="alertdialog" aria-modal="true" aria-labelledby="unsaved-title"><h2 id="unsaved-title">Alterações não salvas</h2><p>Deseja salvar as alterações antes de sair?</p><div className="dialog-actions"><button className="secondary-button" onClick={() => void closeEditor('continue')}>Continuar editando</button><button className="danger-button" onClick={() => void closeEditor('discard')}>Descartar</button><button className="primary-button" onClick={() => void closeEditor('save')}>Salvar</button></div></section></div>}
 
     {portableImportMode && <div className="modal-backdrop"><PortableImportWizard mode={portableImportMode} targetLibraryId={portableImportMode === 'monster' ? selected?.id : undefined} onCancel={() => setPortableImportMode(null)} onCompleted={completePortableImport} /></div>}
-    {exportProgress && <OperationProgressDialog operation="exportação" currentMonsterName={exportProgress.currentMonsterName} completed={exportProgress.completed} total={exportProgress.total} message={exportProgress.message} />}
+    {exportProgress && <OperationProgressDialog operation="exportação" currentMonsterName={exportProgress.currentMonsterName} completed={exportProgress.completed} total={exportProgress.total} message={exportProgress.message} partIndex={exportProgress.partIndex} partCount={exportProgress.partCount} elapsedMs={exportProgress.elapsedMs} estimatedBytes={exportProgress.estimatedBytes} savedBytes={exportProgress.savedBytes} peakHeapUsedBytes={exportProgress.peakHeapUsedBytes} onCancel={exportAbortController.current ? () => exportAbortController.current?.abort() : undefined} />}
     {cropEditorOpen && selected?.imageDataUrl && <CoverCropEditor image={selected.imageDataUrl} aspectRatio={cropAspectRatio} cropX={selected.cropX} cropY={selected.cropY} onCancel={() => setCropEditorOpen(false)} onSave={saveCoverCrop} />}
 
     {page === 'trash' && selected && <div className="modal-backdrop"><section className="dialog small-dialog" role="alertdialog" aria-modal="true" aria-labelledby="delete-title"><button className="dialog-close" onClick={() => setSelected(null)} aria-label="Fechar">×</button><p className="kicker">AÇÃO IRREVERSÍVEL</p><h2 id="delete-title">Excluir biblioteca?</h2><p>Imagens e dados de <strong>{selected.name}</strong> serão removidos definitivamente. Digite o nome exato para confirmar.</p><label>Nome da biblioteca<input autoFocus value={deleteName} onChange={(event) => setDeleteName(event.target.value)} /></label>{error && <p className="form-error" role="alert">{error}</p>}<div className="dialog-actions"><button className="secondary-button" onClick={() => { setSelected(null); setError(''); }}>Cancelar</button><button className="danger-button" disabled={deleteName !== selected.name || busy} onClick={() => void permanentlyDelete(selected)}>Excluir definitivamente</button></div></section></div>}

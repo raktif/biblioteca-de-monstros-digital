@@ -100,6 +100,35 @@ pub struct MonsterPage {
     pub page_size: i64,
 }
 
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MonsterExportReferenceQuery {
+    pub library_id: String,
+    pub status: String,
+    pub page: i64,
+    pub page_size: i64,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MonsterExportReference {
+    pub id: String,
+    pub name: String,
+    pub status: String,
+    pub created_at: String,
+    pub updated_at: String,
+    pub row_version: i64,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MonsterExportReferencePage {
+    pub items: Vec<MonsterExportReference>,
+    pub total: i64,
+    pub page: i64,
+    pub page_size: i64,
+}
+
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct MonsterDto {
@@ -121,6 +150,16 @@ struct MonsterRow {
     favorite: i64,
 }
 
+#[derive(FromRow)]
+struct MonsterExportReferenceRow {
+    id: String,
+    name: String,
+    status: String,
+    created_at: String,
+    updated_at: String,
+    row_version: i64,
+}
+
 #[tauri::command]
 pub async fn monster_list(
     state: tauri::State<'_, AppState>,
@@ -130,6 +169,76 @@ pub async fn monster_list(
     let pool = state.pool().await?;
     monster_projection::ensure_ready(&pool).await?;
     list_monster_page(&pool, state.app_data_dir(), &query).await
+}
+
+#[tauri::command]
+pub async fn monster_export_reference_page(
+    state: tauri::State<'_, AppState>,
+    query: MonsterExportReferenceQuery,
+) -> AppResult<MonsterExportReferencePage> {
+    validate_monster_export_reference_query(&query)?;
+    let pool = state.pool().await?;
+    list_monster_export_reference_page(&pool, &query).await
+}
+
+fn validate_monster_export_reference_query(query: &MonsterExportReferenceQuery) -> AppResult<()> {
+    if !matches!(query.status.as_str(), "active" | "archived") {
+        return Err(AppError::new(
+            "MONSTER_STATUS_INVALID",
+            "Selecione um estado exportável válido.",
+        ));
+    }
+    if query.page < 0 || query.page.checked_mul(query.page_size).is_none() {
+        return Err(AppError::new(
+            "MONSTER_PAGE_INVALID",
+            "A página solicitada é inválida.",
+        ));
+    }
+    if !(1..=100).contains(&query.page_size) {
+        return Err(AppError::new(
+            "MONSTER_PAGE_SIZE_INVALID",
+            "O tamanho da página deve estar entre 1 e 100.",
+        ));
+    }
+    Ok(())
+}
+
+async fn list_monster_export_reference_page(
+    pool: &SqlitePool,
+    query: &MonsterExportReferenceQuery,
+) -> AppResult<MonsterExportReferencePage> {
+    let total = sqlx::query_scalar::<_, i64>(
+        "SELECT COUNT(*) FROM monsters m JOIN libraries l ON l.id = m.library_id WHERE l.deleted_at IS NULL AND m.library_id = ? AND m.status = ?",
+    )
+    .bind(&query.library_id)
+    .bind(&query.status)
+    .fetch_one(pool)
+    .await?;
+    let rows = sqlx::query_as::<_, MonsterExportReferenceRow>(
+        "SELECT m.id, m.name, m.status, m.created_at, m.updated_at, m.row_version FROM monsters m JOIN libraries l ON l.id = m.library_id WHERE l.deleted_at IS NULL AND m.library_id = ? AND m.status = ? ORDER BY m.sort_name ASC, m.created_at ASC, m.id ASC LIMIT ? OFFSET ?",
+    )
+    .bind(&query.library_id)
+    .bind(&query.status)
+    .bind(query.page_size)
+    .bind(query.page * query.page_size)
+    .fetch_all(pool)
+    .await?;
+    Ok(MonsterExportReferencePage {
+        items: rows
+            .into_iter()
+            .map(|row| MonsterExportReference {
+                id: row.id,
+                name: row.name,
+                status: row.status,
+                created_at: row.created_at,
+                updated_at: row.updated_at,
+                row_version: row.row_version,
+            })
+            .collect(),
+        total,
+        page: query.page,
+        page_size: query.page_size,
+    })
 }
 
 fn validate_monster_list_query(query: &MonsterListQuery) -> AppResult<()> {
@@ -1645,7 +1754,10 @@ mod tests {
     };
     use time::OffsetDateTime;
 
-    use super::{MonsterListQuery, format_time, list_monster_page, validate_monster_list_query};
+    use super::{
+        MonsterExportReferenceQuery, MonsterListQuery, format_time,
+        list_monster_export_reference_page, list_monster_page, validate_monster_list_query,
+    };
     use crate::monster_validation::validate_monster as validate_with_registry;
 
     fn validate_monster(document: &Value) -> crate::error::AppResult<()> {
@@ -2504,6 +2616,49 @@ mod tests {
             page: 0,
             page_size: 100,
         }
+    }
+
+    #[tokio::test]
+    async fn export_reference_query_pages_metadata_without_images_or_projection_fields() {
+        let pool = query_test_pool().await;
+        let request = MonsterExportReferenceQuery {
+            library_id: "60000000-0000-4000-8000-000000000001".into(),
+            status: "active".into(),
+            page: 0,
+            page_size: 1,
+        };
+        let first = list_monster_export_reference_page(&pool, &request)
+            .await
+            .unwrap();
+        let second = list_monster_export_reference_page(
+            &pool,
+            &MonsterExportReferenceQuery { page: 1, ..request },
+        )
+        .await
+        .unwrap();
+        assert_eq!(first.total, 2);
+        assert_eq!(first.items.len(), 1);
+        assert_eq!(second.items.len(), 1);
+        assert_ne!(first.items[0].id, second.items[0].id);
+        let json = serde_json::to_value(&first.items[0]).unwrap();
+        assert_eq!(
+            json.as_object()
+                .unwrap()
+                .keys()
+                .map(String::as_str)
+                .collect::<Vec<_>>(),
+            [
+                "createdAt",
+                "id",
+                "name",
+                "rowVersion",
+                "status",
+                "updatedAt"
+            ]
+        );
+        assert!(json.get("imageDataUrl").is_none());
+        assert!(json.get("facets").is_none());
+        assert!(json.get("secondaryLabel").is_none());
     }
 
     #[tokio::test]

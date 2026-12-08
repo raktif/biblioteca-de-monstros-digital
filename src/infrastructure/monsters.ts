@@ -33,6 +33,8 @@ export interface MonsterListQuery {
   pageSize?: number;
 }
 export interface MonsterPage { items: MonsterSummary[]; total: number; page: number; pageSize: number }
+export interface MonsterExportReferencePage { items: MonsterExportReference[]; total: number; page: number; pageSize: number }
+export interface MonsterExportReference { id: string; name: string; status: 'active' | 'archived'; createdAt: string; updatedAt: string; rowVersion: number }
 export interface MonsterRecord { document: MonsterDocument; imageDataUrl: string | null }
 interface StoredMonster { document: MonsterDocument; imageDataUrl: string | null; previousStatus: 'active' | 'archived' | null }
 type MonsterInput = MonsterDocument;
@@ -149,6 +151,65 @@ export async function listMonsters(libraryId: string, status: MonsterStatus | 'a
     page += 1;
   } while (items.length < total);
   return items;
+}
+
+function compareExportReferences(left: MonsterExportReference, right: MonsterExportReference): number {
+  const sortName = (name: string) => name.trim().normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLocaleLowerCase('en-US').replace(/\s+/g, ' ');
+  const a = sortName(left.name);
+  const b = sortName(right.name);
+  return (a < b ? -1 : a > b ? 1 : 0)
+    || left.createdAt.localeCompare(right.createdAt)
+    || left.id.localeCompare(right.id);
+}
+
+function throwIfExportReferencesAborted(signal?: AbortSignal): void {
+  if (!signal?.aborted) return;
+  const error = new Error('PACKAGE_EXPORT_CANCELLED');
+  error.name = 'AbortError';
+  throw error;
+}
+
+/** Returns only export metadata. Native queries page database columns without images or projections. */
+export async function listMonsterExportReferences(libraryId: string, signal?: AbortSignal): Promise<MonsterExportReference[]> {
+  const references: MonsterExportReference[] = [];
+  throwIfExportReferencesAborted(signal);
+  if (isTauri()) {
+    for (const status of ['active', 'archived'] as const) {
+      let page = 0;
+      let total = 0;
+      do {
+        throwIfExportReferencesAborted(signal);
+        const result = await invoke<MonsterExportReferencePage>('monster_export_reference_page', {
+          query: { libraryId, status, page, pageSize: 100 },
+        });
+        throwIfExportReferencesAborted(signal);
+        references.push(...result.items);
+        total = result.total;
+        page += 1;
+      } while (page * 100 < total);
+    }
+  } else {
+    // Browser storage is an in-memory JSON collection; scan it once and project metadata only.
+    // Do not call queryMonsters here: it creates image/facet/search summaries for every row per page.
+    throwIfExportReferencesAborted(signal);
+    const storedMonsters = readBrowserMonsters();
+    throwIfExportReferencesAborted(signal);
+    for (const item of storedMonsters) {
+      const { document } = item;
+      if (document.libraryId !== libraryId || (document.status !== 'active' && document.status !== 'archived')) continue;
+      references.push({
+        id: document.id,
+        name: document.name,
+        status: document.status,
+        createdAt: document.createdAt,
+        updatedAt: document.updatedAt,
+        rowVersion: document.rowVersion ?? 1,
+      });
+    }
+  }
+  throwIfExportReferencesAborted(signal);
+  references.sort(compareExportReferences);
+  return references;
 }
 
 export async function getMonster(id: string): Promise<MonsterRecord> {
