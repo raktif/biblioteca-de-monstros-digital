@@ -4,6 +4,8 @@ import fixture from '../fixtures/valid-monster.json';
 import type { FabulaUltimaMonsterDomainV1 } from './generated/monster-v1';
 import { validatePortableFormat2DataV1 } from './generated/validators';
 import { validateFabulaUltima } from './validation';
+export { calculateFabulaUltima } from './calculations';
+export type { CalculationInput, CalculationNotice, Contribution, Origin } from './calculations';
 import { FabulaUltimaEditor, FabulaUltimaViewer } from './PortableNotice';
 import type { CreateDraftContext, PortableCodec, RpgSystemModule } from '../../../src/core/systems/system-module';
 
