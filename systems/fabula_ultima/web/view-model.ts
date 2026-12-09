@@ -1,0 +1,124 @@
+import type { FabulaUltimaMonsterDomainV1 } from './generated/monster-v1';
+import { calculateFabulaUltima } from './calculations';
+import {
+  affinityStates, attackRangeLabel, conditionLabel, damageTypes, equipmentKindLabel,
+  handCountLabel, ranks, species, spellCostKindLabel, targetDefenseLabel, weaponCategoryLabel,
+  villains,
+} from './vocabularies';
+import equipmentCatalog from '../catalogs/v1/equipment.json';
+
+type Monster = FabulaUltimaMonsterDomainV1;
+const affinityStateLabel = (value: Monster['affinities'][keyof Monster['affinities']]) => affinityStates.find(([code]) => code === value)?.[1] ?? value;
+const speciesLabel = (value: Monster['species']) => species.find(([code]) => code === value)?.[1] ?? value;
+const rankLabel = (value: Monster['rank']['kind']) => ranks.find(([code]) => code === value)?.[1] ?? value;
+const villainLabel = (value: Monster['villain']['kind']) => villains.find(([code]) => code === value)?.[1] ?? value;
+const nonEmpty = (value: string | null | undefined): value is string => Boolean(value?.trim());
+const sectionOrNull = <T,>(items: T[]): T[] | null => items.length ? items : null;
+
+export type FabulaUltimaViewModel = ReturnType<typeof buildFabulaUltimaViewModel>;
+
+/** Maps schema v1 into display-ready, explicitly non-inferential game and technical data. */
+export function buildFabulaUltimaViewModel(document: Monster) {
+  const calculation = calculateFabulaUltima({
+    species: document.species, level: document.level, rank: document.rank, villain: document.villain,
+    attributes: document.attributes, affinities: document.affinities, equipment: document.equipment,
+  });
+  const equipment = document.equipment.map((item) => ({
+    name: item.name,
+    kind: equipmentKindLabel(item.kind),
+    category: item.kind === 'weapon' ? weaponCategoryLabel(item.category) : null,
+    hands: item.hands,
+    handLabel: handCountLabel(item.hands),
+    notes: item.notes,
+    technical: {
+      itemCode: item.itemCode ?? null,
+      catalogReference: !item.itemCode ? 'none' as const : equipmentCatalog.items.some((entry) => entry.code === item.itemCode) ? 'known' as const : 'unknown' as const,
+      categoryMismatch: item.kind !== 'weapon' && (item.category != null || item.hands != null)
+        || Boolean(item.itemCode && equipmentCatalog.items.some((entry) => entry.code === item.itemCode && entry.kind !== item.kind)),
+    },
+  }));
+  const unresolvedSourceData = document.sourceMetadata?.unmapped ?? [];
+  const unresolvedSpells = unresolvedSourceData.filter((item) => item.path === '/spells' || item.path.startsWith('/spells/'));
+  const phases = document.phases
+    .filter((phase) => [phase.trigger, phase.changes, phase.text].some(nonEmpty))
+    .map((phase) => ({ name: phase.name, trigger: phase.trigger, changes: phase.changes, text: phase.text }));
+
+  return {
+    identity: {
+      name: document.name,
+      level: document.level,
+      species: speciesLabel(document.species),
+      rank: rankLabel(document.rank.kind),
+      soldiersEquivalent: document.rank.kind === 'champion' ? document.rank.soldiersEquivalent ?? null : null,
+      villain: villainLabel(document.villain.kind),
+      description: document.description ?? null,
+    },
+    attributes: [
+      { key: 'dexterity', label: 'DES', die: document.attributes.dexterity },
+      { key: 'insight', label: 'AST', die: document.attributes.insight },
+      { key: 'might', label: 'VIG', die: document.attributes.might },
+      { key: 'will', label: 'VON', die: document.attributes.will },
+    ] as const,
+    statistics: {
+      hp: calculation.stats.hp,
+      crisis: calculation.stats.crisis,
+      mp: calculation.stats.mp,
+      initiative: calculation.stats.initiative,
+      defense: calculation.stats.defense,
+      magicDefense: calculation.stats.magicDefense,
+      precision: calculation.stats.precision,
+      magic: calculation.stats.magic,
+      damageBonus: calculation.stats.damageBonus,
+      turnsPerRound: calculation.stats.turnsPerRound,
+    },
+    affinities: damageTypes.map(([key, label]) => {
+      const state = document.affinities[key];
+      return { key, label, state, stateLabel: affinityStateLabel(state), code: state === 'neutral' ? null : ({ vulnerable: 'VU', resistant: 'RE', immune: 'IM', absorbed: 'AB' } as const)[state] };
+    }),
+    sections: {
+      attacks: sectionOrNull(document.attacks.map((attack) => ({
+        name: attack.name, range: attackRangeLabel(attack.range), target: targetDefenseLabel(attack.targetDefense),
+        damageType: damageTypes.find(([key]) => key === attack.damageType)?.[1] ?? attack.damageType,
+        condition: attack.condition ? conditionLabel(attack.condition) : null, text: attack.text,
+      }))),
+      spells: sectionOrNull(document.spells.map((spell) => ({
+        name: spell.name, cost: `${spellCostKindLabel(spell.cost.kind)}: ${spell.cost.value ?? 'detalhes na descrição'}`,
+        text: spell.text,
+      }))),
+      actions: sectionOrNull((document.actions ?? []).map((action) => ({ name: action.name, text: action.text }))),
+      registeredTraits: sectionOrNull(document.traits.map((trait) => ({ name: trait.name, text: trait.text }))),
+      equipment: sectionOrNull(equipment.map(({ technical: _technical, ...item }) => item)),
+      conditionImmunities: {
+        speciesDefaults: calculation.species.conditionImmunities.map((code) => ({ code, label: conditionLabel(code) })),
+        recorded: (document.conditionImmunities ?? []).map((code) => ({ code, label: conditionLabel(code) })),
+      },
+      notes: nonEmpty(document.notes) ? document.notes : null,
+      description: nonEmpty(document.description) ? document.description : null,
+      phases: sectionOrNull(phases),
+    },
+    technical: {
+      calculations: calculation.contributions,
+      notices: calculation.notices,
+      equipment: equipment.filter((item) => item.technical.itemCode || item.technical.categoryMismatch).map((item) => ({
+        name: item.name, itemCode: item.technical.itemCode, catalogReference: item.technical.catalogReference, categoryMismatch: item.technical.categoryMismatch,
+      })),
+      source: document.sources,
+      sourceLocale: document.sourceLocale ?? null,
+      sourceMetadata: document.sourceMetadata ? {
+        sourceFormat: document.sourceMetadata.sourceFormat,
+        adapterVersion: document.sourceMetadata.adapterVersion,
+      } : null,
+      unresolvedSourceData,
+      unresolvedSpells,
+      spellsNeedReview: unresolvedSpells.length > 0,
+    },
+    powerBudget: {
+      available: calculation.powerBudget.total,
+      availableBreakdown: calculation.powerBudget,
+      used: null,
+      usedStatus: 'not-verified' as const,
+      remaining: null,
+      remainingStatus: 'review-required' as const,
+    },
+  };
+}
