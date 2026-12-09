@@ -7,7 +7,8 @@ import { validateFabulaUltima } from './validation';
 export { calculateFabulaUltima } from './calculations';
 export type { CalculationInput, CalculationNotice, Contribution, Origin } from './calculations';
 import { FabulaUltimaEditor, FabulaUltimaViewer } from './PortableNotice';
-import type { CreateDraftContext, PortableCodec, RpgSystemModule } from '../../../src/core/systems/system-module';
+import { affinityStates, ranks, species } from './vocabularies';
+import type { CreateDraftContext, FacetDefinition, PortableCodec, RpgSystemModule } from '../../../src/core/systems/system-module';
 
 const portable: PortableCodec<FabulaUltimaMonsterDomainV1> = {
   exportMonster: (document, imagePath) => {
@@ -52,9 +53,16 @@ export const systemModule: RpgSystemModule<FabulaUltimaMonsterDomainV1> = {
     if (!result.valid) throw new Error(result.issues.map((issue) => `${issue.path}: ${issue.message}`).join('\n'));
     return value as FabulaUltimaMonsterDomainV1;
   },
-  project: (document) => ({ secondaryLabel: `Nível ${document.level} · ${document.species}`,
-    searchText: [document.name, document.species, document.rank.kind, document.villain.kind, ...document.traits.flatMap((trait) => [trait.name, trait.text ?? ''])], facets: [] }),
-  facets: [],
+  project: (document) => ({ secondaryLabel: `Nível ${document.level} · ${document.species} · ${document.rank.kind}`,
+    searchText: [document.name, ...document.traits.flatMap((trait) => [trait.name, trait.text ?? ''])], facets: [
+      { key: 'species', value: document.species }, { key: 'rank', value: document.rank.kind },
+      ...[...new Set(Object.values(document.affinities).filter((value) => value !== 'neutral'))].map((value) => ({ key: 'affinity', value })),
+    ] }),
+  facets: [
+    { key: 'species', label: 'Espécie', selection: 'multi', options: species.map(([value, label]) => ({ value, label })), valuesFromSummary: (summary) => (summary as { facets?: Record<string, string[]> }).facets?.species ?? [] },
+    { key: 'rank', label: 'Patente', selection: 'multi', options: ranks.map(([value, label]) => ({ value, label })), valuesFromSummary: (summary) => (summary as { facets?: Record<string, string[]> }).facets?.rank ?? [] },
+    { key: 'affinity', label: 'Afinidade', selection: 'multi', options: affinityStates.filter(([value]) => value !== 'neutral').map(([value, label]) => ({ value, label })), valuesFromSummary: (summary) => (summary as { facets?: Record<string, string[]> }).facets?.affinity ?? [] },
+  ] satisfies readonly FacetDefinition[],
   portable,
   Editor: (props) => createElement(FabulaUltimaEditor, props),
   Viewer: (props) => createElement(FabulaUltimaViewer, props),

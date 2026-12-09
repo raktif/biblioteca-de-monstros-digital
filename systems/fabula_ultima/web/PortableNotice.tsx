@@ -1,21 +1,155 @@
+import { useMemo, useState } from 'react';
 import type { SystemEditorProps, SystemViewerProps } from '../../../src/core/systems/system-module';
 import type { FabulaUltimaMonsterDomainV1 } from './generated/monster-v1';
+import { calculateFabulaUltima } from './calculations';
+import { affinityStates, attributeDice, attackRanges, conditions, damageTypes, equipmentKindLabel, equipmentKinds, handCountLabel, handCounts, ranks, species, spellCostKindLabel, spellCostKinds, targetDefenses, weaponCategories, weaponCategoryLabel, villains } from './vocabularies';
+import { validateFabulaUltima } from './validation';
+import equipmentCatalog from '../catalogs/v1/equipment.json';
 
-export function FabulaUltimaEditor(props: SystemEditorProps<FabulaUltimaMonsterDomainV1>) {
-  return <section className="dialog-copy" aria-labelledby="fu-editor-phase-title">
-    <h2 id="fu-editor-phase-title">Editor de Fábula Última em preparação</h2>
-    <p>A edição completa desta ficha faz parte da atividade FU-3. Nenhum dado será salvo nesta etapa.</p>
-    <button type="button" className="secondary-button" onClick={props.onCancel}>Fechar</button>
-  </section>;
+type Monster = FabulaUltimaMonsterDomainV1;
+const labels = { might: 'Vigor', dexterity: 'Destreza', insight: 'Astúcia', will: 'Vontade', physical: 'Físico', air: 'Ar', bolt: 'Raio', dark: 'Trevas', earth: 'Terra', fire: 'Fogo', ice: 'Gelo', light: 'Luz', poison: 'Veneno' } as const;
+const speciesLabel = (value: string) => species.find(([code]) => code === value)?.[1] ?? value;
+const rankLabel = (value: string) => ranks.find(([code]) => code === value)?.[1] ?? value;
+const villainLabel = (value: string) => villains.find(([code]) => code === value)?.[1] ?? value;
+const affinityLabel = (value: string) => affinityStates.find(([code]) => code === value)?.[1] ?? value;
+const statLabels: Record<string, string> = { hp: 'Pontos de Vida máximos', crisis: 'Ponto de Crise', mp: 'Pontos de Mana máximos', initiative: 'Iniciativa', defense: 'Defesa', magicDefense: 'Defesa Mágica', precision: 'Precisão', magic: 'Magia', damageBonus: 'Bônus de dano', turnsPerRound: 'Turnos por rodada' };
+const catalogEntry = (code: string | null | undefined) => equipmentCatalog.items.find((item) => item.code === code);
+const catalogItemLabel = (code: string | null | undefined) => catalogEntry(code)?.name ?? (code ? `Referência de catálogo ${code}` : null);
+
+function Field({ label, value, onChange, type = 'text', min, max }: { label: string; value: string | number; onChange(value: string): void; type?: string; min?: number; max?: number }) {
+  return <label>{label}<input type={type} value={value} min={min} max={max} onChange={(event) => onChange(event.target.value)} /></label>;
+}
+function Select({ label, value, options, onChange }: { label: string; value: string | number; options: readonly (readonly [string | number, string])[]; onChange(value: string): void }) {
+  return <label>{label}<select value={value} onChange={(event) => onChange(event.target.value)}>{options.map(([code, title]) => <option key={code} value={code}>{title}</option>)}</select></label>;
+}
+function ListActions({ onUp, onDown, onRemove }: { onUp(): void; onDown(): void; onRemove(): void }) {
+  return <div className="form-actions"><button type="button" className="secondary-button" onClick={onUp} aria-label="Mover para cima">↑</button><button type="button" className="secondary-button" onClick={onDown} aria-label="Mover para baixo">↓</button><button type="button" className="secondary-button" onClick={onRemove}>Remover</button></div>;
+}
+function reorder<T>(items: T[], index: number, delta: number) { const target = index + delta; if (target < 0 || target >= items.length) return items; const next = [...items]; [next[index], next[target]] = [next[target]!, next[index]!]; return next; }
+
+export function FabulaUltimaEditor(props: SystemEditorProps<Monster>) {
+  const initial = props.initial;
+  const [draft, setDraft] = useState<Monster>(() => structuredClone(initial!));
+  const [progressionJustification, setProgressionJustification] = useState('');
+  const [rememberedSoldiersEquivalent, setRememberedSoldiersEquivalent] = useState(initial?.rank.kind === 'champion' ? initial.rank.soldiersEquivalent ?? 1 : 1);
+  const [imageDataUrl, setImageDataUrl] = useState<string | null>(props.initialImage ?? null);
+  const [removeImage, setRemoveImage] = useState(false);
+  const [pendingEquipmentKindChange, setPendingEquipmentKindChange] = useState<{ index: number; kind: Monster['equipment'][number]['kind'] } | null>(null);
+  const update = (changes: Partial<Monster>) => setDraft((current) => ({ ...current, ...changes }));
+  const calculation = useMemo(() => calculateFabulaUltima({ ...draft, authoredPowerCount: draft.traits.length, progressionJustification }), [draft, progressionJustification]);
+  const validation = validateFabulaUltima(draft);
+  if (!initial) return <section role="alert"><p>Não foi possível carregar o rascunho desta ficha.</p></section>;
+  const onSave = async (event: React.FormEvent) => { event.preventDefault(); if (!validation.valid || props.saving) return; await props.onSave(draft, imageDataUrl, removeImage); };
+  const choices = (pairs: readonly (readonly [string, string])[]) => pairs;
+  const equipmentOptions = (kind: Monster['equipment'][number]['kind'], itemCode: string | null | undefined): readonly (readonly [string | number, string])[] => [
+    ['', 'Sem item do catálogo'] as const,
+    ...equipmentCatalog.items.filter((item) => item.kind === kind).map((item) => [item.code, `${item.name} (catálogo v${equipmentCatalog.catalogVersion})`] as const),
+    ...(itemCode && !equipmentCatalog.items.some((item) => item.code === itemCode && item.kind === kind)
+      ? [[itemCode, `${equipmentCatalog.items.find((item) => item.code === itemCode)?.name ?? `Código preservado: ${itemCode}`} — vínculo incompatível`] as const]
+      : []),
+  ];
+  const categoryOptions = [['', 'Não se aplica'], ...weaponCategories] as const;
+  const handOptions = [['', 'Não se aplica'], ...handCounts.map((value) => [value, value === 1 ? 'Uma mão' : 'Duas mãos'] as const)] as const;
+  const setList = <K extends 'equipment' | 'attacks' | 'traits' | 'spells' | 'phases' | 'sources'>(key: K, values: Monster[K]) => {
+    if (key === 'equipment' && pendingEquipmentKindChange) setPendingEquipmentKindChange(null);
+    update({ [key]: values } as Pick<Monster, K>);
+  };
+  const updateEquipment = (index: number, changes: Partial<Monster['equipment'][number]>) => setList('equipment', draft.equipment.map((entry, i) => i === index ? { ...entry, ...changes } : entry));
+  const requestEquipmentKindChange = (index: number, kind: Monster['equipment'][number]['kind']) => {
+    const item = draft.equipment[index];
+    if (!item || item.kind === kind) return;
+    const catalogItem = equipmentCatalog.items.find((candidate) => candidate.code === item.itemCode);
+    if (item.itemCode && catalogItem?.kind !== kind) {
+      setPendingEquipmentKindChange({ index, kind });
+      return;
+    }
+    setList('equipment', draft.equipment.map((entry, i) => i === index ? { ...entry, kind } : entry));
+  };
+  const confirmEquipmentKindChange = () => {
+    if (!pendingEquipmentKindChange) return;
+    const { index, kind } = pendingEquipmentKindChange;
+    setList('equipment', draft.equipment.map((entry, i) => i === index ? { ...entry, kind, itemCode: null } : entry));
+    setPendingEquipmentKindChange(null);
+  };
+  return <form className="monster-form" onSubmit={onSave}>
+    <h2>Editar ficha de Fábula Última</h2>
+    {props.serverError && <p role="alert">{props.serverError}</p>}
+    {!validation.valid && <div role="alert"><h3>Corrija os campos obrigatórios</h3><ul>{validation.issues.map((issue, index) => <li key={`${issue.path}-${index}`}>{issue.path}: {issue.message}</li>)}</ul></div>}
+    <fieldset><legend>Identidade</legend><Field label="Nome" value={draft.name} onChange={(name) => update({ name })} /><label>Imagem da ficha<input type="file" accept="image/png,image/jpeg,image/webp" onChange={(event) => { const file = event.target.files?.[0]; if (!file) return; const reader = new FileReader(); reader.onload = () => { if (typeof reader.result === 'string') { setImageDataUrl(reader.result); setRemoveImage(false); } }; reader.readAsDataURL(file); }} /></label>{imageDataUrl && <img src={imageDataUrl} alt={`Imagem de ${draft.name}`} width="160" />} {(imageDataUrl || draft.image) && <button type="button" className="secondary-button" onClick={() => { setImageDataUrl(null); setRemoveImage(true); }}>Remover imagem</button>}</fieldset>
+    <fieldset><legend>Nível, espécie, patente e vilão</legend><Field label="Nível" type="number" min={5} max={60} value={draft.level} onChange={(value) => update({ level: Number(value) })} /><Select label="Espécie" value={draft.species} options={choices(species)} onChange={(species) => update({ species: species as Monster['species'] })} /><Select label="Patente" value={draft.rank.kind} options={choices(ranks)} onChange={(kind) => { if (draft.rank.kind === 'champion') setRememberedSoldiersEquivalent(draft.rank.soldiersEquivalent ?? 1); if (kind === 'champion') update({ rank: { kind, soldiersEquivalent: draft.rank.kind === 'champion' ? draft.rank.soldiersEquivalent ?? 1 : rememberedSoldiersEquivalent } }); else update({ rank: { kind: kind as 'soldier' | 'elite' } }); }} />{draft.rank.kind === 'champion' ? <Field label="Equivalente em soldados (N)" type="number" min={1} value={draft.rank.soldiersEquivalent ?? 1} onChange={(value) => { const n = Number(value); setRememberedSoldiersEquivalent(n); update({ rank: { kind: 'champion', soldiersEquivalent: n } }); }} /> : rememberedSoldiersEquivalent > 1 && <p>O valor N ({rememberedSoldiersEquivalent}) fica preservado enquanto você edita e só será salvo se a patente for Campeão.</p>}<Select label="Vilão" value={draft.villain.kind} options={choices(villains)} onChange={(kind) => update({ villain: { kind: kind as Monster['villain']['kind'] } })} /></fieldset>
+    <fieldset><legend>Atributos básicos</legend>{(Object.keys(labels).slice(0, 4) as (keyof Monster['attributes'])[]).map((key) => <Select key={key} label={labels[key]} value={draft.attributes[key]} options={attributeDice.map((die) => [die, `d${die}`] as const)} onChange={(value) => update({ attributes: { ...draft.attributes, [key]: Number(value) as 6 | 8 | 10 | 12 } })} />)}<Field label="Justificativa de progressão, se necessária" value={progressionJustification} onChange={setProgressionJustification} /></fieldset>
+    <fieldset><legend>Estatísticas calculadas e composição</legend><dl>{Object.entries(calculation.stats).map(([key, value]) => <div key={key}><dt>{statLabels[key] ?? key}</dt><dd>{value ?? 'indisponível'}</dd></div>)}</dl><details><summary>Ver composição dos cálculos</summary><ul>{calculation.contributions.map((item, index) => <li key={`${item.stat}-${index}`}>{statLabels[item.stat] ?? item.stat}: {item.operation} {item.value} — {item.origin.detail} ({item.origin.path})</li>)}</ul></details></fieldset>
+    <fieldset><legend>Afinidades e condições</legend>{(Object.keys(labels).slice(4) as (keyof Monster['affinities'])[]).map((key) => <Select key={key} label={labels[key]} value={draft.affinities[key]} options={affinityStates} onChange={(value) => update({ affinities: { ...draft.affinities, [key]: value as Monster['affinities'][typeof key] } })} />)}<p>Imunidades condicionais da espécie: {calculation.species.conditionImmunities.join(', ') || 'nenhuma'}</p></fieldset>
+    <fieldset><legend>Equipamento</legend>{draft.equipment.map((item, index) => {
+      const linkedItem = catalogEntry(item.itemCode);
+      const nameIsOverride = Boolean(linkedItem && item.name.trim() !== linkedItem.name);
+      const hasWeaponFieldsOnOtherKind = item.kind !== 'weapon' && (item.category !== null && item.category !== undefined || item.hands !== null && item.hands !== undefined);
+      return <div key={index}>
+        <Select label="Tipo de equipamento" value={item.kind} options={equipmentKinds} onChange={(kind) => requestEquipmentKindChange(index, kind as typeof item.kind)} />
+        <Select label="Item do catálogo de equipamento" value={item.itemCode ?? ''} options={equipmentOptions(item.kind, item.itemCode)} onChange={(itemCode) => updateEquipment(index, { itemCode: itemCode || null })} />
+        <Field label={`Nome do equipamento ${index + 1} (personalizado se divergir do catálogo)`} value={item.name} onChange={(name) => updateEquipment(index, { name })} />
+        {linkedItem && nameIsOverride && <p role="status">Nome personalizado: “{item.name || 'sem nome'}”; item-base do catálogo: “{linkedItem.name}”. O nome foi preservado e não altera o catálogo.</p>}
+        {item.kind === 'weapon' ? <>
+          <Select label="Categoria da arma" value={item.category ?? ''} options={categoryOptions} onChange={(category) => updateEquipment(index, { category: (category || null) as typeof item.category })} />
+          <Select label="Empunhadura" value={item.hands ?? ''} options={handOptions} onChange={(hands) => updateEquipment(index, { hands: hands ? Number(hands) as 1 | 2 : null })} />
+        </> : hasWeaponFieldsOnOtherKind && <div role="status">
+          <p>Propriedades de arma preservadas embora a classe seja {equipmentKindLabel(item.kind)}: categoria {weaponCategoryLabel(item.category)}; empunhadura {handCountLabel(item.hands)}. Elas não serão tratadas como propriedades de {equipmentKindLabel(item.kind)}.</p>
+          <button type="button" className="secondary-button" onClick={() => updateEquipment(index, { category: null, hands: null })}>Remover propriedades de arma incompatíveis</button>
+        </div>}
+        <label>Observações<textarea value={item.notes ?? ''} onChange={(event) => updateEquipment(index, { notes: event.target.value || null })} /></label>
+        {pendingEquipmentKindChange?.index === index && <div role="alert"><p>Este equipamento está vinculado a {catalogItemLabel(item.itemCode)}. Para trocar a classe, o vínculo de catálogo será removido; nome, categoria, empunhadura e observações serão preservados. A prévia dos cálculos atualizará após confirmar.</p><button type="button" onClick={confirmEquipmentKindChange}>Confirmar classe e remover vínculo incompatível</button><button type="button" className="secondary-button" onClick={() => setPendingEquipmentKindChange(null)}>Cancelar troca</button></div>}
+        <ListActions onUp={() => setList('equipment', reorder(draft.equipment, index, -1))} onDown={() => setList('equipment', reorder(draft.equipment, index, 1))} onRemove={() => setList('equipment', draft.equipment.filter((_, i) => i !== index))} />
+      </div>;
+    })}<button type="button" onClick={() => setList('equipment', [...draft.equipment, { kind: 'custom', itemCode: null, name: '', category: null, hands: null, notes: null }])}>Adicionar equipamento ou acessório personalizado</button></fieldset>
+    <fieldset><legend>Ataques</legend>{draft.attacks.map((item, index) => <div key={index}><Field label="Nome do ataque" value={item.name} onChange={(name) => setList('attacks', draft.attacks.map((entry, i) => i === index ? { ...entry, name } : entry))} /><Select label="Alcance" value={item.range} options={attackRanges} onChange={(range) => setList('attacks', draft.attacks.map((entry, i) => i === index ? { ...entry, range: range as typeof entry.range } : entry))} /><Select label="Defesa-alvo" value={item.targetDefense} options={targetDefenses} onChange={(targetDefense) => setList('attacks', draft.attacks.map((entry, i) => i === index ? { ...entry, targetDefense: targetDefense as typeof entry.targetDefense } : entry))} /><Select label="Tipo de dano" value={item.damageType} options={damageTypes} onChange={(damageType) => setList('attacks', draft.attacks.map((entry, i) => i === index ? { ...entry, damageType: damageType as typeof entry.damageType } : entry))} /><Select label="Condição aplicada" value={item.condition ?? ''} options={[[ '', 'Nenhuma' ], ...conditions]} onChange={(condition) => setList('attacks', draft.attacks.map((entry, i) => i === index ? { ...entry, condition: (condition || null) as typeof entry.condition } : entry))} /><label>Descrição<textarea value={item.text ?? ''} onChange={(event) => setList('attacks', draft.attacks.map((entry, i) => i === index ? { ...entry, text: event.target.value || null } : entry))} /></label><ListActions onUp={() => setList('attacks', reorder(draft.attacks, index, -1))} onDown={() => setList('attacks', reorder(draft.attacks, index, 1))} onRemove={() => setList('attacks', draft.attacks.filter((_, i) => i !== index))} /></div>)}<button type="button" onClick={() => setList('attacks', [...draft.attacks, { name: '', range: 'melee', targetDefense: 'defense', damageType: 'physical', condition: null, text: null }])}>Adicionar ataque</button></fieldset>
+    <fieldset><legend>Feitiços</legend>{draft.spells.map((item, index) => <div key={index}><Field label="Nome do feitiço" value={item.name} onChange={(name) => setList('spells', draft.spells.map((entry, i) => i === index ? { ...entry, name } : entry))} /><Select label="Tipo de custo" value={item.cost.kind} options={spellCostKinds} onChange={(kind) => setList('spells', draft.spells.map((entry, i) => i === index ? { ...entry, cost: { ...entry.cost, kind: kind as typeof entry.cost.kind } } : entry))} /><Field label="Custo (número ou texto)" value={item.cost.value ?? ''} onChange={(value) => setList('spells', draft.spells.map((entry, i) => i === index ? { ...entry, cost: { ...entry.cost, value: value === '' ? null : /^\d+$/.test(value) ? Number(value) : value } } : entry))} /><label>Descrição<textarea value={item.text ?? ''} onChange={(event) => setList('spells', draft.spells.map((entry, i) => i === index ? { ...entry, text: event.target.value || null } : entry))} /></label><ListActions onUp={() => setList('spells', reorder(draft.spells, index, -1))} onDown={() => setList('spells', reorder(draft.spells, index, 1))} onRemove={() => setList('spells', draft.spells.filter((_, i) => i !== index))} /></div>)}<button type="button" onClick={() => setList('spells', [...draft.spells, { name: '', cost: { kind: 'special', value: null }, text: null }])}>Adicionar feitiço</button></fieldset>
+    <fieldset><legend>Poderes e ações</legend>{draft.traits.map((item, index) => <div key={index}><Field label="Nome do poder ou ação" value={item.name} onChange={(name) => setList('traits', draft.traits.map((entry, i) => i === index ? { ...entry, name } : entry))} /><label>Descrição<textarea value={item.text ?? ''} onChange={(event) => setList('traits', draft.traits.map((entry, i) => i === index ? { ...entry, text: event.target.value || null } : entry))} /></label><ListActions onUp={() => setList('traits', reorder(draft.traits, index, -1))} onDown={() => setList('traits', reorder(draft.traits, index, 1))} onRemove={() => setList('traits', draft.traits.filter((_, i) => i !== index))} /></div>)}<button type="button" onClick={() => setList('traits', [...draft.traits, { name: '', text: null }])}>Adicionar poder ou ação</button>{calculation.notices.map((notice) => <p key={notice.code} role="status">Aviso: {notice.message}</p>)}</fieldset>
+    <fieldset><legend>Fases e regras</legend>{draft.phases.map((phase, index) => <div key={index}><Field label="Nome da fase" value={phase.name} onChange={(name) => setList('phases', draft.phases.map((entry, i) => i === index ? { ...entry, name } : entry))} /><label>Gatilho<textarea value={phase.trigger ?? ''} onChange={(event) => setList('phases', draft.phases.map((entry, i) => i === index ? { ...entry, trigger: event.target.value || null } : entry))} /></label><label>Mudanças<textarea value={phase.changes ?? ''} onChange={(event) => setList('phases', draft.phases.map((entry, i) => i === index ? { ...entry, changes: event.target.value || null } : entry))} /></label><label>Regras<textarea value={phase.text ?? ''} onChange={(event) => setList('phases', draft.phases.map((entry, i) => i === index ? { ...entry, text: event.target.value || null } : entry))} /></label>{draft.phases.length > 1 && <ListActions onUp={() => setList('phases', reorder(draft.phases, index, -1))} onDown={() => setList('phases', reorder(draft.phases, index, 1))} onRemove={() => setList('phases', draft.phases.filter((_, i) => i !== index))} />}</div>)}<button type="button" onClick={() => setList('phases', [...draft.phases, { name: '', trigger: null, changes: null, text: null }])}>Adicionar fase</button><label>Regras e notas<textarea value={draft.notes} onChange={(event) => update({ notes: event.target.value })} /></label></fieldset>
+    <fieldset><legend>Referências</legend>{draft.sources.map((source, index) => <div key={index}><Field label="Fonte" value={source.title} onChange={(title) => setList('sources', draft.sources.map((entry, i) => i === index ? { ...entry, title } : entry))} /><Field label="Página" value={source.page ?? ''} onChange={(page) => setList('sources', draft.sources.map((entry, i) => i === index ? { ...entry, page: page || null } : entry))} /><label>Notas<textarea value={source.notes ?? ''} onChange={(event) => setList('sources', draft.sources.map((entry, i) => i === index ? { ...entry, notes: event.target.value || null } : entry))} /></label><ListActions onUp={() => setList('sources', reorder(draft.sources, index, -1))} onDown={() => setList('sources', reorder(draft.sources, index, 1))} onRemove={() => setList('sources', draft.sources.filter((_, i) => i !== index))} /></div>)}<button type="button" onClick={() => setList('sources', [...draft.sources, { title: '', page: null, notes: null }])}>Adicionar referência</button></fieldset>
+    <div className="form-actions"><button type="submit" disabled={!validation.valid || props.saving}>{props.saving ? 'Salvando…' : 'Salvar ficha'}</button><button type="button" className="secondary-button" onClick={props.onCancel}>Cancelar</button></div>
+  </form>;
 }
 
-export function FabulaUltimaViewer(props: SystemViewerProps<FabulaUltimaMonsterDomainV1>) {
+export function FabulaUltimaViewer(props: SystemViewerProps<Monster>) {
   const { document } = props.record;
+  const calculation = calculateFabulaUltima({ ...document, authoredPowerCount: document.traits.length });
+  const spellCost = (spell: Monster['spells'][number]) => {
+    if (spell.cost.kind === 'special') return `${spellCostKindLabel(spell.cost.kind)}: ${spell.cost.value ?? 'detalhes na descrição'}`;
+    const amount = spell.cost.value === null ? 'não definido' : typeof spell.cost.value === 'number' ? `${spell.cost.value} PM` : spell.cost.value;
+    return `${spellCostKindLabel(spell.cost.kind)}: ${amount}`;
+  };
   return <article className="detail-content">
-    <p className="kicker">FÁBULA ÚLTIMA · VISUALIZAÇÃO PRELIMINAR</p>
-    <h2>{document.name}</h2>
-    <p>Espécie: {document.species} · Nível {document.level} · Patente: {document.rank.kind}</p>
-    <p>Esta visualização exibe dados básicos do schema FU-1. A ficha completa será apresentada após FU-3.</p>
-    <button type="button" className="secondary-button" onClick={props.onClose}>Fechar</button>
+    <p className="kicker">FÁBULA ÚLTIMA</p><h2>{document.name}</h2>
+    <p>{speciesLabel(document.species)} · nível {document.level} · {rankLabel(document.rank.kind)} · vilão {villainLabel(document.villain.kind)}</p>
+    {props.record.imageDataUrl && <img src={props.record.imageDataUrl} alt={`Imagem de ${document.name}`} />}
+    <h3>Atributos</h3><p>VIG d{document.attributes.might} · DES d{document.attributes.dexterity} · AST d{document.attributes.insight} · VON d{document.attributes.will}</p>
+    <h3>Estatísticas calculadas</h3><dl>{Object.entries(calculation.stats).map(([key, value]) => <div key={key}><dt>{statLabels[key] ?? key}</dt><dd>{value ?? 'indisponível'}</dd></div>)}</dl>
+    <details><summary>Composição dos cálculos</summary><ul>{calculation.contributions.map((item, index) => <li key={`${item.stat}-${index}`}>{statLabels[item.stat] ?? item.stat}: {item.origin.detail} ({item.value})</li>)}</ul></details>
+    <h3>Afinidades</h3><ul>{damageTypes.map(([code, label]) => <li key={code}>{label}: {affinityLabel(document.affinities[code])}</li>)}</ul>
+    {document.equipment.length > 0 && <><h3>Equipamento</h3><ul>{document.equipment.map((item, index) => {
+      const linkedItem = catalogEntry(item.itemCode);
+      const nameIsOverride = Boolean(linkedItem && item.name.trim() !== linkedItem.name);
+      const hasWeaponFieldsOnOtherKind = item.kind !== 'weapon' && (item.category !== null && item.category !== undefined || item.hands !== null && item.hands !== undefined);
+      const catalogKindMismatch = Boolean(linkedItem && linkedItem.kind !== item.kind);
+      return <li key={index}>
+        <strong>{item.name || 'Equipamento sem nome'}</strong>
+        {nameIsOverride && <> — nome personalizado do item-base {linkedItem!.name}</>}
+        {' — '}{equipmentKindLabel(item.kind)}
+        {item.kind === 'weapon' && <>; categoria: {weaponCategoryLabel(item.category)}; empunhadura: {handCountLabel(item.hands)}</>}
+        {hasWeaponFieldsOnOtherKind && <>; propriedades de arma preservadas, mas incompatíveis com esta classe: categoria {weaponCategoryLabel(item.category)}; empunhadura {handCountLabel(item.hands)}</>}
+        {!hasWeaponFieldsOnOtherKind && item.kind !== 'weapon' && '; categoria e empunhadura não se aplicam'}
+        {linkedItem && `; item-base do catálogo: ${linkedItem.name}`}
+        {item.itemCode && !linkedItem && `; referência de catálogo desconhecida: ${item.itemCode}`}
+        {catalogKindMismatch && `; vínculo incompatível: catálogo classifica como ${equipmentKindLabel(linkedItem!.kind)}`}
+        {item.notes && `; ${item.notes}`}
+      </li>;
+    })}</ul></>}
+    {document.attacks.length > 0 && <><h3>Ataques</h3><ul>{document.attacks.map((item, index) => <li key={index}><strong>{item.name || 'Ataque sem nome'}</strong> — {attackRanges.find(([code]) => code === item.range)?.[1] ?? item.range}; alvo: {targetDefenses.find(([code]) => code === item.targetDefense)?.[1] ?? item.targetDefense}; dano: {damageTypes.find(([code]) => code === item.damageType)?.[1] ?? item.damageType}; condição: {conditions.find(([code]) => code === item.condition)?.[1] ?? 'Nenhuma'}. {item.text}</li>)}</ul></>}
+    {document.spells.length > 0 && <><h3>Feitiços</h3><ul>{document.spells.map((item, index) => <li key={index}><strong>{item.name || 'Feitiço sem nome'}</strong> — {spellCost(item)}. {item.text}</li>)}</ul></>}
+    {document.traits.length > 0 && <><h3>Poderes e ações</h3><ul>{document.traits.map((item, index) => <li key={index}><strong>{item.name}</strong>: {item.text}</li>)}</ul></>}
+    {document.phases.length > 0 && <><h3>Fases e regras</h3>{document.phases.map((phase, index) => <section key={index}><h4>{phase.name}</h4><p>Gatilho: {phase.trigger || 'Não definido'}</p><p>Mudanças: {phase.changes || 'Nenhuma'}</p><p>Regras: {phase.text || 'Nenhuma'}</p></section>)}</>}
+    {document.notes && <><h3>Notas</h3><p>{document.notes}</p></>}
+    {document.sources.length > 0 && <><h3>Referências</h3><ul>{document.sources.map((source, index) => <li key={index}>{source.title}{source.page ? `, p. ${source.page}` : ''}{source.notes ? ` — ${source.notes}` : ''}</li>)}</ul></>}
+    <div className="form-actions"><button type="button" onClick={props.onEdit}>Editar</button><button type="button" className="secondary-button" onClick={() => props.onArchive(document.status !== 'archived')}>{document.status === 'archived' ? 'Reativar' : 'Arquivar'}</button><button type="button" className="secondary-button" onClick={props.onTrash}>Mover para lixeira</button><button type="button" className="secondary-button" onClick={props.onExport}>Exportar</button><button type="button" className="secondary-button" onClick={props.onClose}>Fechar</button></div>
   </article>;
 }

@@ -9,6 +9,12 @@
       "magicDefense": { "kind": "attribute", "attribute": "astucia" },
       "initiativeModifier": -2,
       "source": "DIRETRIZES_BMD_PILOTO_FABULA_ULTIMA.md"
+    },
+    {
+      "code": "basic.waraxe",
+      "kind": "weapon",
+      "name": "Waraxe",
+      "source": "DIRETRIZES_BMD_PILOTO_FABULA_ULTIMA.md"
     }
   ]
 }

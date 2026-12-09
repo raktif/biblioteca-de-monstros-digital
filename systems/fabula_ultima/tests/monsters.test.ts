@@ -36,13 +36,15 @@ describe('Fábula Última FU-1 contracts', () => {
     expect(portableSchema.$defs).toEqual(domainSchema.$defs);
   });
 
-  it('keeps the only catalog item versioned and limited to the supplied Brigantine values', () => {
+  it('keeps catalog entries versioned and limits mechanics to values supplied by the directive', () => {
     expect(equipmentCatalog.catalogVersion).toBe(1);
-    expect(equipmentCatalog.items).toHaveLength(1);
+    expect(equipmentCatalog.items).toHaveLength(2);
     expect(equipmentCatalog.items[0]).toMatchObject({
       code: 'armor.brigandine.v1', kind: 'armor', name: 'Brigantina', initiativeModifier: -2,
       defense: { kind: 'fixed', value: 10 }, magicDefense: { kind: 'attribute', attribute: 'astucia' },
     });
+    expect(equipmentCatalog.items[1]).toMatchObject({ code: 'basic.waraxe', kind: 'weapon', name: 'Waraxe' });
+    expect(equipmentCatalog.items[1]).not.toHaveProperty('damage');
   });
 
   it('exports and imports portable v2 without losing system data or free text', () => {
@@ -59,5 +61,17 @@ describe('Fábula Última FU-1 contracts', () => {
     expect(reexported.monster.data).toEqual(exported.monster.data);
     expect(imported.id).toBe('33333333-3333-4333-8333-333333333333');
     expect(imported.libraryId).toBe('44444444-4444-4444-8444-444444444444');
+  });
+
+  it('projects stable species, rank and affinity facets and indexes trait text for search', () => {
+    const projection = systemModule.project(fixture);
+    expect(projection.searchText).toContain('Corpo mecânico');
+    expect(projection.searchText).toContain('Texto livre preservado sem interpretação mecânica nesta fase.');
+    expect(projection.facets).toEqual([
+      { key: 'species', value: 'construct' }, { key: 'rank', value: 'soldier' },
+      { key: 'affinity', value: 'vulnerable' }, { key: 'affinity', value: 'immune' },
+    ]);
+    expect(systemModule.facets.map((facet) => facet.key)).toEqual(['species', 'rank', 'affinity']);
+    expect(systemModule.facets[0]!.valuesFromSummary({ facets: { species: ['construct'] } })).toEqual(['construct']);
   });
 });

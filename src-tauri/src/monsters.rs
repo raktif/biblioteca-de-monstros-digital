@@ -1807,6 +1807,123 @@ mod tests {
         )
     }
 
+    #[tokio::test]
+    async fn fabula_ultima_uses_generic_sqlite_crud_and_never_writes_profiles() {
+        let data_dir = TestDataDir::new();
+        let state = crate::database::AppState::new(data_dir.0.clone());
+        let pool = state.pool().await.unwrap();
+        let library_id = "70000000-0000-4000-8000-000000000013";
+        sqlx::query("INSERT INTO libraries (id, system_code, name, sort_name, created_at, updated_at) VALUES (?, 'fabula_ultima', 'Biblioteca FU teste', 'biblioteca fu teste', '2026-12-09T00:00:00Z', '2026-12-09T00:00:00Z')")
+            .bind(library_id).execute(&pool).await.unwrap();
+        let mut draft: Value = serde_json::from_str(include_str!(
+            "../../systems/fabula_ultima/fixtures/valid-monster.json"
+        ))
+        .unwrap();
+        draft["name"] = serde_json::json!("Registro FU ciclo CRUD");
+        let created = super::create_monster(&state, library_id.to_owned(), draft, None)
+            .await
+            .unwrap();
+        let id = created.document["id"].as_str().unwrap().to_owned();
+        assert_eq!(created.document["systemCode"], "fabula_ultima");
+        assert!(created.document.get("profiles").is_none());
+        assert_eq!(
+            sqlx::query_scalar::<_, i64>(
+                "SELECT COUNT(*) FROM monster_profiles WHERE monster_id = ?"
+            )
+            .bind(&id)
+            .fetch_one(&pool)
+            .await
+            .unwrap(),
+            0
+        );
+        assert_eq!(
+            sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM monster_index WHERE monster_id = ?")
+                .bind(&id)
+                .fetch_one(&pool)
+                .await
+                .unwrap(),
+            1
+        );
+        assert_eq!(sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM monster_facets WHERE monster_id = ? AND facet_key IN ('species','rank','affinity')").bind(&id).fetch_one(&pool).await.unwrap(), 4);
+
+        let mut edited = created.document.clone();
+        edited["name"] = serde_json::json!("Registro FU editado");
+        let updated = super::update_monster(
+            &state,
+            id.clone(),
+            edited,
+            None,
+            false,
+            created.document["rowVersion"].as_i64().unwrap(),
+        )
+        .await
+        .unwrap();
+        assert_eq!(updated.document["name"], "Registro FU editado");
+        let archived = super::set_monster_archived(
+            &state,
+            id.clone(),
+            true,
+            updated.document["rowVersion"].as_i64().unwrap(),
+        )
+        .await
+        .unwrap();
+        assert_eq!(archived.document["status"], "archived");
+        super::move_monster_to_trash(
+            &state,
+            id.clone(),
+            archived.document["rowVersion"].as_i64().unwrap(),
+        )
+        .await
+        .unwrap();
+        super::restore_monster(&state, id.clone()).await.unwrap();
+        let restored = super::get_by_id(&pool, &data_dir.0, &id).await.unwrap();
+        assert_eq!(restored.document["status"], "archived");
+        let active = super::set_monster_archived(
+            &state,
+            id.clone(),
+            false,
+            restored.document["rowVersion"].as_i64().unwrap(),
+        )
+        .await
+        .unwrap();
+        super::move_monster_to_trash(
+            &state,
+            id.clone(),
+            active.document["rowVersion"].as_i64().unwrap(),
+        )
+        .await
+        .unwrap();
+        super::delete_monster_permanently(&state, id.clone(), "Registro FU editado".to_owned())
+            .await
+            .unwrap();
+        assert_eq!(
+            sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM monsters WHERE id = ?")
+                .bind(&id)
+                .fetch_one(&pool)
+                .await
+                .unwrap(),
+            0
+        );
+        assert_eq!(
+            sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM monster_index WHERE monster_id = ?")
+                .bind(&id)
+                .fetch_one(&pool)
+                .await
+                .unwrap(),
+            0
+        );
+        assert_eq!(
+            sqlx::query_scalar::<_, i64>(
+                "SELECT COUNT(*) FROM monster_facets WHERE monster_id = ?"
+            )
+            .bind(&id)
+            .fetch_one(&pool)
+            .await
+            .unwrap(),
+            0
+        );
+    }
+
     async fn restored_documents(path: &Path) -> Vec<(String, String)> {
         let database_path = if path.is_dir() {
             path.join("library.db.sqlite")

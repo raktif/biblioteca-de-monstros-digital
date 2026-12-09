@@ -28,6 +28,22 @@ impl MonsterSystemModule for FabulaUltimaModule {
         let name = document.get("name").and_then(Value::as_str).unwrap_or_default();
         let level = document.get("level").and_then(Value::as_u64).unwrap_or_default();
         let species = document.get("species").and_then(Value::as_str).unwrap_or_default();
-        Ok(MonsterProjection { secondary_label: Some(format!("Nível {level} · {species}")), search_text: vec![name.to_owned(), species.to_owned()], facets: Vec::new() })
+        let rank = document.pointer("/rank/kind").and_then(Value::as_str).unwrap_or_default();
+        let mut search_text = vec![name.to_owned()];
+        let traits = document.get("traits").and_then(Value::as_array).cloned().unwrap_or_default();
+        for entry in traits {
+            if let Some(value) = entry.get("name").and_then(Value::as_str) { search_text.push(value.to_owned()); }
+            if let Some(value) = entry.get("text").and_then(Value::as_str) { search_text.push(value.to_owned()); }
+        }
+        let mut facets = vec![
+            crate::systems::MonsterFacet { key: "species".into(), value: species.into() },
+            crate::systems::MonsterFacet { key: "rank".into(), value: rank.into() },
+        ];
+        if let Some(affinities) = document.get("affinities").and_then(Value::as_object) {
+            let mut values = std::collections::BTreeSet::new();
+            for value in affinities.values().filter_map(Value::as_str).filter(|value| *value != "neutral") { values.insert(value); }
+            facets.extend(values.into_iter().map(|value| crate::systems::MonsterFacet { key: "affinity".into(), value: value.into() }));
+        }
+        Ok(MonsterProjection { secondary_label: Some(format!("Nível {level} · {species} · {rank}")), search_text, facets })
     }
 }
