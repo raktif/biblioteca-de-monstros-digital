@@ -1,0 +1,74 @@
+/* Tokens e ajustes visuais locais do módulo Fábula Ultima. */
+.fu-monster-form,
+.fu-monster-sheet {
+  --fu-violet: #6d4577;
+  --fu-violet-light: #e8ddea;
+  --fu-green: #285346;
+  --fu-green-light: #edf5f0;
+  --fu-ink: #27242a;
+  --fu-muted: #615b64;
+  --fu-line: #d8ced9;
+  --fu-surface: #fff;
+  --fu-focus: #1c6692;
+  --fu-hp: #a73e4a;
+  --fu-mp: #1985b0;
+  --fu-editor-surface: #fff;
+  --fu-editor-row: #faf8fb;
+  --fu-editor-stat: #f5f0f6;
+}
+
+.fu-monster-form { gap: 16px; color: var(--fu-ink); }
+.fu-monster-form > h2 { margin: 0; padding: 8px 0 14px; border-bottom: 2px solid var(--fu-violet); color: var(--fu-violet); font-family: Georgia,serif; font-size: clamp(25px,3vw,34px); font-weight: 600; }
+.fu-monster-form > fieldset { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,210px),1fr)); align-items: start; gap: 14px; min-width: 0; margin: 0; padding: 18px; border: 1px solid var(--fu-line); border-top: 3px solid var(--fu-violet); border-radius: 4px; background: var(--fu-editor-surface); }
+.fu-monster-form > fieldset > legend { padding: 0 8px; color: var(--fu-violet); font-family: Georgia,serif; font-size: 17px; font-weight: 700; }
+.fu-monster-form > fieldset > label { display: grid; min-width: 0; align-content: start; gap: 6px; color: var(--fu-muted); font-size: 12px; font-weight: 700; line-height: 1.4; }
+.fu-monster-form > fieldset > label > input:not([type=file]), .fu-monster-form > fieldset > label > select, .fu-monster-form > fieldset > label > textarea { width: 100%; min-width: 0; min-height: 40px; padding: 9px 10px; border: 1px solid var(--fu-line); border-radius: 4px; color: var(--fu-ink); background: var(--fu-surface); font-size: 14px; font-family: inherit; }
+.fu-monster-form > fieldset > label > input:focus-visible, .fu-monster-form > fieldset > label > select:focus-visible, .fu-monster-form > fieldset > label > textarea:focus-visible, .fu-monster-form button:focus-visible, .fu-monster-sheet button:focus-visible { outline: 3px solid var(--fu-focus); outline-offset: 2px; }
+.fu-monster-form > fieldset > label > textarea { min-height: 92px; resize: vertical; }
+.fu-monster-form > fieldset > img { max-width: 100%; grid-column: 1/-1; object-fit: contain; }
+.fu-monster-form > fieldset > p, .fu-monster-form > fieldset > details, .fu-monster-form > fieldset > dl { grid-column: 1/-1; }
+.fu-monster-form > fieldset > dl { display: grid; grid-template-columns: repeat(auto-fit,minmax(150px,1fr)); gap: 8px; margin: 0; }
+.fu-monster-form > fieldset > dl > div { padding: 10px 12px; border-left: 3px solid var(--fu-violet); background: var(--fu-editor-stat); }
+.fu-monster-form > fieldset > dl dt { color: var(--fu-muted); font-size: 11px; font-weight: 700; }
+.fu-monster-form > fieldset > dl dd { margin: 4px 0 0; color: var(--fu-ink); font-size: 19px; font-weight: 750; }
+.fu-monster-form > fieldset > fieldset { grid-column: 1/-1; display: flex; flex-wrap: wrap; gap: 12px 20px; margin: 0; padding: 14px; border: 1px solid var(--fu-line); }
+.fu-monster-form > fieldset > div { display: grid; grid-column: 1/-1; grid-template-columns: repeat(auto-fit,minmax(min(100%,190px),1fr)); align-items: end; gap: 12px; min-width: 0; padding: 14px; border: 1px solid var(--fu-line); border-radius: 4px; background: var(--fu-editor-row); }
+.fu-monster-form .form-actions { position: sticky; bottom: 0; z-index: 2; grid-column: 1/-1; display: flex; justify-content: flex-end; gap: 10px; padding: 14px; border-top: 1px solid var(--fu-line); background: var(--fu-surface); }
+.fu-monster-form .form-actions button[type=submit] { min-height: 42px; padding: 0 20px; border: 0; border-radius: 4px; color: #fff; background: var(--fu-green); font-weight: 750; }
+.fu-monster-form .form-actions .secondary-button { min-height: 42px; }
+
+.fu-monster-sheet { width: 100%; min-height: 100vh; margin: 0; padding: 0 0 72px; border: 0; border-radius: 0; color: var(--fu-ink); background: var(--fu-surface); box-shadow: none; }
+.fu-monster-sheet > :not(.monster-sheet-header):not(.image-viewer-backdrop) { width: min(calc(100% - 36px),1040px); margin-right: auto; margin-left: auto; }
+.fu-monster-sheet > .monster-sheet-header { width: 100%; }
+.fu-sheet-identity { display: grid; grid-template-columns: minmax(0,1fr) 140px; align-items: start; gap: 20px; padding-top: 34px; }
+.fu-sheet-identity > div { min-width: 0; }
+.fu-sheet-identity > div > .kicker { margin-top: 4px; }
+.fu-sheet-identity > div > h2 { margin: 0; padding: 10px 14px; border-bottom: 3px solid var(--fu-violet); color: #fff; background: linear-gradient(90deg,var(--fu-violet),#b49bb7); font-family: Georgia,serif; font-size: clamp(26px,4vw,40px); overflow-wrap: anywhere; }
+.fu-sheet-identity > div > p:last-child { line-height: 1.65; }
+.fu-monster-sheet .fu-sheet-image { width: 140px; height: 190px; margin: 0; border-color: var(--fu-line); border-radius: 3px; background: var(--fu-violet-light); }
+.fu-monster-sheet .fu-sheet-image img { object-fit: contain; }
+.fu-monster-sheet > h3, .fu-monster-sheet > section > h3 { margin: 24px 0 10px; padding: 5px 10px; border-left: 4px solid var(--fu-violet); color: #fff; background: linear-gradient(90deg,var(--fu-violet),var(--fu-violet-light)); font-family: Georgia,serif; font-size: 17px; text-transform: uppercase; }
+.fu-monster-sheet > p { line-height: 1.65; }
+.fu-monster-sheet > img { display: block; width: min(100%,420px); max-height: 360px; margin: 20px auto; object-fit: contain; }
+.fu-monster-sheet > dl { display: grid; grid-template-columns: repeat(auto-fit,minmax(160px,1fr)); gap: 1px; margin: 12px 0; border: 1px solid var(--fu-line); background: var(--fu-line); }
+.fu-monster-sheet > dl > div { padding: 10px 12px; background: var(--fu-surface); }
+.fu-monster-sheet > dl dt { color: var(--fu-muted); font-size: 11px; font-weight: 750; text-transform: uppercase; }
+.fu-monster-sheet > dl dd { margin: 5px 0 0; color: var(--fu-ink); font-size: 18px; font-weight: 750; }
+.fu-monster-sheet > details { margin: 16px 0; padding: 12px; border: 1px solid var(--fu-line); }
+
+.app-shell[data-theme="night"] .fu-monster-form,
+.app-shell[data-theme="night"] .fu-monster-sheet { --fu-ink: #eee6f0; --fu-muted: #d9cedd; --fu-line: #514257; --fu-surface: #211d25; --fu-editor-surface: #211d25; --fu-editor-row: #2b2430; --fu-editor-stat: #2b2430; }
+.app-shell[data-theme="night"] .fu-monster-sheet .fu-sheet-image { background: #2b2430; }
+.app-shell[data-theme="night"] .fu-monster-form .form-actions { background: var(--fu-surface); }
+.app-shell[data-theme="night"] .fu-monster-form .form-actions button[type=submit] { color: #fff; }
+
+@media(max-width:700px) {
+  .fu-monster-form > fieldset { grid-template-columns: minmax(0,1fr); padding: 14px; }
+  .fu-monster-form > fieldset > div { grid-template-columns: minmax(0,1fr); }
+  .fu-sheet-identity { grid-template-columns: minmax(0,1fr) 112px; gap: 12px; padding-top: 22px; }
+  .fu-monster-sheet .fu-sheet-image { width: 112px; height: 158px; }
+}
+
+@media(prefers-reduced-motion:reduce) {
+  .fu-monster-form *, .fu-monster-sheet * { scroll-behavior: auto !important; }
+}

@@ -1,4 +1,5 @@
 import { createElement } from 'react';
+import './styles/fabula-ultima.css';
 import { systemDescriptor as descriptor } from './system-descriptor.generated';
 import fixture from '../fixtures/valid-monster.json';
 import type { FabulaUltimaMonsterDomainV1 } from './generated/monster-v1';
