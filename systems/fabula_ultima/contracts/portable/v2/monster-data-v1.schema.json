@@ -1,0 +1,758 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://biblioteca-de-monstros-digital.local/systems/fabula_ultima/portable/v2/monster-data-v1.schema.json",
+  "title": "Fábula Última portable data v1 for BMD v2",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "species",
+    "level",
+    "rank",
+    "villain",
+    "attributes",
+    "affinities",
+    "equipment",
+    "attacks",
+    "traits",
+    "spells",
+    "phases",
+    "notes",
+    "sources"
+  ],
+  "properties": {
+    "species": {
+      "enum": [
+        "construct",
+        "demon",
+        "elemental",
+        "beast",
+        "humanoid",
+        "monster",
+        "undead",
+        "plant"
+      ]
+    },
+    "level": {
+      "type": "integer",
+      "minimum": 5,
+      "maximum": 60
+    },
+    "rank": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind"
+      ],
+      "properties": {
+        "kind": {
+          "enum": [
+            "soldier",
+            "elite",
+            "champion"
+          ]
+        },
+        "soldiersEquivalent": {
+          "type": "integer",
+          "minimum": 1
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "champion"
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          },
+          "then": {
+            "required": [
+              "soldiersEquivalent"
+            ],
+            "properties": {
+              "soldiersEquivalent": {
+                "type": "integer",
+                "minimum": 1
+              }
+            }
+          },
+          "else": {
+            "not": {
+              "required": [
+                "soldiersEquivalent"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    "villain": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind"
+      ],
+      "properties": {
+        "kind": {
+          "enum": [
+            "none",
+            "minor",
+            "major",
+            "supreme"
+          ]
+        }
+      }
+    },
+    "attributes": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "might",
+        "dexterity",
+        "insight",
+        "will"
+      ],
+      "properties": {
+        "might": {
+          "enum": [
+            6,
+            8,
+            10,
+            12
+          ]
+        },
+        "dexterity": {
+          "enum": [
+            6,
+            8,
+            10,
+            12
+          ]
+        },
+        "insight": {
+          "enum": [
+            6,
+            8,
+            10,
+            12
+          ]
+        },
+        "will": {
+          "enum": [
+            6,
+            8,
+            10,
+            12
+          ]
+        }
+      }
+    },
+    "affinities": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "physical",
+        "air",
+        "bolt",
+        "dark",
+        "earth",
+        "fire",
+        "ice",
+        "light",
+        "poison"
+      ],
+      "properties": {
+        "physical": {
+          "$ref": "#/$defs/affinity"
+        },
+        "air": {
+          "$ref": "#/$defs/affinity"
+        },
+        "bolt": {
+          "$ref": "#/$defs/affinity"
+        },
+        "dark": {
+          "$ref": "#/$defs/affinity"
+        },
+        "earth": {
+          "$ref": "#/$defs/affinity"
+        },
+        "fire": {
+          "$ref": "#/$defs/affinity"
+        },
+        "ice": {
+          "$ref": "#/$defs/affinity"
+        },
+        "light": {
+          "$ref": "#/$defs/affinity"
+        },
+        "poison": {
+          "$ref": "#/$defs/affinity"
+        }
+      }
+    },
+    "equipment": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/equipment"
+      }
+    },
+    "attacks": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/attack"
+      }
+    },
+    "traits": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/textEntry"
+      }
+    },
+    "spells": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/spell"
+      }
+    },
+    "phases": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "$ref": "#/$defs/phase"
+      }
+    },
+    "notes": {
+      "type": "string",
+      "maxLength": 50000
+    },
+    "sources": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/source"
+      }
+    }
+  },
+  "$defs": {
+    "freeText": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "maxLength": 50000
+    },
+    "affinity": {
+      "enum": [
+        "neutral",
+        "vulnerable",
+        "resistant",
+        "immune",
+        "absorbed"
+      ]
+    },
+    "textEntry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "text"
+      ],
+      "properties": {
+        "name": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "text": {
+          "$ref": "#/$defs/freeText"
+        }
+      }
+    },
+    "equipment": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "name",
+        "notes"
+      ],
+      "properties": {
+        "kind": {
+          "enum": [
+            "weapon",
+            "armor",
+            "shield",
+            "custom"
+          ]
+        },
+        "itemCode": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "name": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "category": {
+          "enum": [
+            "dagger",
+            "arcane",
+            "bow",
+            "firearm",
+            "throwing",
+            "sword",
+            "spear",
+            "brawling",
+            "flail",
+            "heavy",
+            null
+          ]
+        },
+        "hands": {
+          "enum": [
+            1,
+            2,
+            null
+          ]
+        },
+        "notes": {
+          "$ref": "#/$defs/freeText"
+        }
+      }
+    },
+    "attack": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "range",
+        "targetDefense",
+        "damageType",
+        "text"
+      ],
+      "properties": {
+        "name": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "range": {
+          "enum": [
+            "melee",
+            "ranged"
+          ]
+        },
+        "targetDefense": {
+          "enum": [
+            "defense",
+            "magicDefense",
+            "none"
+          ]
+        },
+        "damageType": {
+          "enum": [
+            "physical",
+            "air",
+            "bolt",
+            "dark",
+            "earth",
+            "fire",
+            "ice",
+            "light",
+            "poison"
+          ]
+        },
+        "condition": {
+          "enum": [
+            "shaken",
+            "dazed",
+            "enraged",
+            "poisoned",
+            "weak",
+            "slow",
+            null
+          ]
+        },
+        "text": {
+          "$ref": "#/$defs/freeText"
+        }
+      }
+    },
+    "spell": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "cost",
+        "text"
+      ],
+      "properties": {
+        "name": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "cost": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "value"
+          ],
+          "properties": {
+            "kind": {
+              "enum": [
+                "fixed",
+                "perTarget",
+                "special"
+              ]
+            },
+            "value": {
+              "type": [
+                "integer",
+                "string",
+                "null"
+              ],
+              "minimum": 0
+            }
+          }
+        },
+        "text": {
+          "$ref": "#/$defs/freeText"
+        }
+      }
+    },
+    "phase": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "trigger",
+        "changes",
+        "text"
+      ],
+      "properties": {
+        "name": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "trigger": {
+          "$ref": "#/$defs/freeText"
+        },
+        "changes": {
+          "$ref": "#/$defs/freeText"
+        },
+        "text": {
+          "$ref": "#/$defs/freeText"
+        }
+      }
+    },
+    "source": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "title",
+        "page",
+        "notes"
+      ],
+      "properties": {
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 300
+        },
+        "page": {
+          "$ref": "#/$defs/freeText"
+        },
+        "notes": {
+          "$ref": "#/$defs/freeText"
+        }
+      }
+    },
+    "monsterData": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "species",
+        "level",
+        "rank",
+        "villain",
+        "attributes",
+        "affinities",
+        "equipment",
+        "attacks",
+        "traits",
+        "spells",
+        "phases",
+        "notes",
+        "sources"
+      ],
+      "properties": {
+        "species": {
+          "enum": [
+            "construct",
+            "demon",
+            "elemental",
+            "beast",
+            "humanoid",
+            "monster",
+            "undead",
+            "plant"
+          ]
+        },
+        "level": {
+          "type": "integer",
+          "minimum": 5,
+          "maximum": 60
+        },
+        "rank": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind"
+          ],
+          "properties": {
+            "kind": {
+              "enum": [
+                "soldier",
+                "elite",
+                "champion"
+              ]
+            },
+            "soldiersEquivalent": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          "allOf": [
+            {
+              "if": {
+                "properties": {
+                  "kind": {
+                    "const": "champion"
+                  }
+                },
+                "required": [
+                  "kind"
+                ]
+              },
+              "then": {
+                "required": [
+                  "soldiersEquivalent"
+                ],
+                "properties": {
+                  "soldiersEquivalent": {
+                    "type": "integer",
+                    "minimum": 1
+                  }
+                }
+              },
+              "else": {
+                "not": {
+                  "required": [
+                    "soldiersEquivalent"
+                  ]
+                }
+              }
+            }
+          ]
+        },
+        "villain": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind"
+          ],
+          "properties": {
+            "kind": {
+              "enum": [
+                "none",
+                "minor",
+                "major",
+                "supreme"
+              ]
+            }
+          }
+        },
+        "attributes": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "might",
+            "dexterity",
+            "insight",
+            "will"
+          ],
+          "properties": {
+            "might": {
+              "enum": [
+                6,
+                8,
+                10,
+                12
+              ]
+            },
+            "dexterity": {
+              "enum": [
+                6,
+                8,
+                10,
+                12
+              ]
+            },
+            "insight": {
+              "enum": [
+                6,
+                8,
+                10,
+                12
+              ]
+            },
+            "will": {
+              "enum": [
+                6,
+                8,
+                10,
+                12
+              ]
+            }
+          }
+        },
+        "affinities": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "physical",
+            "air",
+            "bolt",
+            "dark",
+            "earth",
+            "fire",
+            "ice",
+            "light",
+            "poison"
+          ],
+          "properties": {
+            "physical": {
+              "$ref": "#/$defs/affinity"
+            },
+            "air": {
+              "$ref": "#/$defs/affinity"
+            },
+            "bolt": {
+              "$ref": "#/$defs/affinity"
+            },
+            "dark": {
+              "$ref": "#/$defs/affinity"
+            },
+            "earth": {
+              "$ref": "#/$defs/affinity"
+            },
+            "fire": {
+              "$ref": "#/$defs/affinity"
+            },
+            "ice": {
+              "$ref": "#/$defs/affinity"
+            },
+            "light": {
+              "$ref": "#/$defs/affinity"
+            },
+            "poison": {
+              "$ref": "#/$defs/affinity"
+            }
+          }
+        },
+        "equipment": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/equipment"
+          }
+        },
+        "attacks": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/attack"
+          }
+        },
+        "traits": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/textEntry"
+          }
+        },
+        "spells": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/spell"
+          }
+        },
+        "phases": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/phase"
+          }
+        },
+        "notes": {
+          "type": "string",
+          "maxLength": 50000
+        },
+        "sources": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/source"
+          }
+        }
+      }
+    },
+    "uuid": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+    },
+    "hash": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "utcDateTime": {
+      "type": "string",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,3})?Z$"
+    },
+    "image": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "path",
+        "mediaType",
+        "width",
+        "height",
+        "sha256"
+      ],
+      "properties": {
+        "path": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 500,
+          "pattern": "^(?!/)(?!.*(?:^|/)\\.\\.(?:/|$))[A-Za-z0-9._/-]+$"
+        },
+        "mediaType": {
+          "const": "image/webp"
+        },
+        "width": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 2048
+        },
+        "height": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 2048
+        },
+        "sha256": {
+          "$ref": "#/$defs/hash"
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,14 @@
+{
+  "catalogVersion": 1,
+  "items": [
+    {
+      "code": "armor.brigandine.v1",
+      "kind": "armor",
+      "name": "Brigantina",
+      "defense": { "kind": "fixed", "value": 10 },
+      "magicDefense": { "kind": "attribute", "attribute": "astucia" },
+      "initiativeModifier": -2,
+      "source": "DIRETRIZES_BMD_PILOTO_FABULA_ULTIMA.md"
+    }
+  ]
+}

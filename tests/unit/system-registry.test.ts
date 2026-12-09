@@ -5,8 +5,8 @@ import { SystemRegistry } from '../../src/core/systems/registry';
 
 describe('registro gerado de sistemas', () => {
   it('publica descritores síncronos em ordem determinística', () => {
-    expect(systemDescriptors.map(({ code }) => code)).toEqual(['add2e', 'shadowlords3e']);
-    expect(systemDescriptors.every(({ portable }) => portable.writeFormatVersion === 2 && portable.readFormatVersions.includes(1) && portable.readFormatVersions.includes(2))).toBe(true);
+    expect(systemDescriptors.map(({ code }) => code)).toEqual(['add2e', 'fabula_ultima', 'shadowlords3e']);
+    expect(systemDescriptors.every(({ portable }) => portable.writeFormatVersion === 2 && portable.readFormatVersions.includes(portable.writeFormatVersion))).toBe(true);
   });
 
   it('resolve os componentes sob demanda e preserva o descritor do módulo', async () => {
@@ -21,10 +21,12 @@ describe('registro gerado de sistemas', () => {
     const isolatedRegistry = new SystemRegistry([{ descriptor: module.descriptor, load: async () => module }]);
     expect(await isolatedRegistry.load('shadowlords3e')).toBe(module);
     expect(isolatedRegistry.list()).toEqual([module.descriptor]);
+    const fabulaUltima = await registry.load('fabula_ultima');
+    expect(fabulaUltima.descriptor.code).toBe('fabula_ultima');
   });
 
   it('módulos concretos não consultam o registry global para obter o próprio descriptor', () => {
-    for (const modulePath of ['systems/add2e/web/index.ts', 'systems/shadowlords3e/web/index.ts']) {
+    for (const modulePath of ['systems/add2e/web/index.ts', 'systems/fabula_ultima/web/index.ts', 'systems/shadowlords3e/web/index.ts']) {
       const source = readFileSync(modulePath, 'utf8');
       expect(source).not.toContain('systemDescriptors');
       expect(source).not.toContain('src/generated/system-registry');
