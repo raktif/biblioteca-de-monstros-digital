@@ -478,6 +478,46 @@ body:has(.monster-sheet-overlay) { overflow: hidden; }
 .package-remove { border: 0; color: #a33d32; background: transparent; cursor: pointer; font-size: 17px; }
 .package-remove:disabled { opacity: .5; cursor: not-allowed; }
 .operation-progress-backdrop { z-index: 30; cursor: progress; }
+
+/* Fábula Última: editor organizado e ficha com a linguagem editorial do livro. */
+.fu-monster-form { gap: 16px; color: #282431; }
+.fu-monster-form > h2 { margin: 0; padding: 8px 0 14px; border-bottom: 2px solid #6c3c72; color: #422b50; font-family: Georgia,serif; font-size: clamp(25px,3vw,34px); font-weight: 600; }
+.fu-monster-form > fieldset { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,210px),1fr)); align-items: start; gap: 14px; min-width: 0; margin: 0; padding: 18px; border: 1px solid #ded5e3; border-top: 3px solid #704578; border-radius: 4px; background: #fff; }
+.fu-monster-form > fieldset > legend { padding: 0 8px; color: #56365f; font-family: Georgia,serif; font-size: 17px; font-weight: 700; }
+.fu-monster-form > fieldset > label { display: grid; min-width: 0; align-content: start; gap: 6px; color: #514a56; font-size: 12px; font-weight: 700; line-height: 1.4; }
+.fu-monster-form > fieldset > label > input:not([type=file]), .fu-monster-form > fieldset > label > select, .fu-monster-form > fieldset > label > textarea { width: 100%; min-width: 0; min-height: 40px; padding: 9px 10px; border: 1px solid #cfc5d3; border-radius: 4px; color: #2c2731; background: #fff; font-size: 14px; font-family: inherit; }
+.fu-monster-form > fieldset > label > textarea { min-height: 92px; resize: vertical; }
+.fu-monster-form > fieldset > img { max-width: 100%; grid-column: 1/-1; object-fit: contain; }
+.fu-monster-form > fieldset > p, .fu-monster-form > fieldset > details, .fu-monster-form > fieldset > dl { grid-column: 1/-1; }
+.fu-monster-form > fieldset > dl { display: grid; grid-template-columns: repeat(auto-fit,minmax(150px,1fr)); gap: 8px; margin: 0; }
+.fu-monster-form > fieldset > dl > div { padding: 10px 12px; border-left: 3px solid #75487b; background: #f5f0f6; }
+.fu-monster-form > fieldset > dl dt { color: #6c6170; font-size: 11px; font-weight: 700; }
+.fu-monster-form > fieldset > dl dd { margin: 4px 0 0; color: #312739; font-size: 19px; font-weight: 750; }
+.fu-monster-form > fieldset > fieldset { grid-column: 1/-1; display: flex; flex-wrap: wrap; gap: 12px 20px; margin: 0; padding: 14px; border: 1px solid #e2dce5; }
+.fu-monster-form > fieldset > div { display: grid; grid-column: 1/-1; grid-template-columns: repeat(auto-fit,minmax(min(100%,190px),1fr)); align-items: end; gap: 12px; min-width: 0; padding: 14px; border: 1px solid #e3dce5; border-radius: 4px; background: #faf8fb; }
+.fu-monster-form .form-actions { position: sticky; bottom: 0; z-index: 2; grid-column: 1/-1; display: flex; justify-content: flex-end; gap: 10px; padding: 14px; border-top: 1px solid #d9d0dd; background: #fffF; }
+.fu-monster-form .form-actions button[type=submit] { min-height: 42px; padding: 0 20px; border: 0; border-radius: 4px; color: #fff; background: #63376b; font-weight: 750; }
+.fu-monster-form .form-actions .secondary-button { min-height: 42px; }
+.fu-monster-sheet { width: min(100%,920px); margin: 32px auto; padding: clamp(20px,4vw,48px); border: 1px solid #d9d0dd; border-radius: 5px; color: #292430; background: #fff; box-shadow: 0 12px 40px #24172b20; }
+.fu-monster-sheet > .kicker { color: #8a6c37; }
+.fu-monster-sheet > h2 { margin: 0; padding: 10px 14px; border-bottom: 3px solid #75477a; color: #fff; background: linear-gradient(90deg,#63366c,#b49bb7); font-family: Georgia,serif; font-size: clamp(26px,4vw,40px); text-transform: uppercase; }
+.fu-monster-sheet > h3, .fu-monster-sheet > section > h3 { margin: 24px 0 10px; padding: 5px 10px; border-left: 4px solid #774b7e; color: #fff; background: linear-gradient(90deg,#704478,#eee7f0); font-family: Georgia,serif; font-size: 17px; text-transform: uppercase; }
+.fu-monster-sheet > p { line-height: 1.65; }
+.fu-monster-sheet > img { display: block; width: min(100%,420px); max-height: 360px; margin: 20px auto; object-fit: contain; }
+.fu-monster-sheet > dl { display: grid; grid-template-columns: repeat(auto-fit,minmax(160px,1fr)); gap: 1px; margin: 12px 0; border: 1px solid #d8cedd; background: #d8cedd; }
+.fu-monster-sheet > dl > div { padding: 10px 12px; background: #fff; }
+.fu-monster-sheet > dl dt { color: #62586a; font-size: 11px; font-weight: 750; text-transform: uppercase; }
+.fu-monster-sheet > dl dd { margin: 5px 0 0; color: #2e2732; font-size: 18px; font-weight: 750; }
+.fu-monster-sheet > details { margin: 16px 0; padding: 12px; border: 1px solid #e2dce5; }
+.fu-monster-sheet > .form-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 28px; padding-top: 16px; border-top: 2px solid #704478; }
+.fu-monster-sheet > .form-actions > button:first-child { color: #fff; border-color: #63376b; background: #63376b; }
+.app-shell[data-theme="night"] .fu-monster-form { color: #eee6f0; }
+.app-shell[data-theme="night"] .fu-monster-form > fieldset, .app-shell[data-theme="night"] .fu-monster-sheet { color: #eee6f0; border-color: #514257; background: #211d25; }
+.app-shell[data-theme="night"] .fu-monster-form > fieldset > label { color: #d9cedd; }
+.app-shell[data-theme="night"] .fu-monster-form > fieldset > div, .app-shell[data-theme="night"] .fu-monster-form > fieldset > dl > div { border-color: #514257; background: #2b2430; }
+.app-shell[data-theme="night"] .fu-monster-form > fieldset > dl dd, .app-shell[data-theme="night"] .fu-monster-sheet > dl dd { color: #f1eaf3; }
+.app-shell[data-theme="night"] .fu-monster-sheet > dl > div { background: #211d25; }
+@media(max-width:700px) { .fu-monster-form > fieldset { grid-template-columns: minmax(0,1fr); padding: 14px; } .fu-monster-form > fieldset > div { grid-template-columns: minmax(0,1fr); } .fu-monster-sheet > .form-actions > button { flex: 1 1 130px; } }
 .operation-progress-backdrop * { cursor: progress !important; }
 .operation-progress-dialog { width: min(100%, 500px); padding: 30px; }
 .operation-progress-dialog h2 { font-size: 25px; }

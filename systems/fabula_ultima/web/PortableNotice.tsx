@@ -71,7 +71,7 @@ export function FabulaUltimaEditor(props: SystemEditorProps<Monster>) {
     setList('equipment', draft.equipment.map((entry, i) => i === index ? { ...entry, kind, itemCode: null } : entry));
     setPendingEquipmentKindChange(null);
   };
-  return <form className="monster-form" onSubmit={onSave}>
+  return <form className="monster-form fu-monster-form" onSubmit={onSave}>
     <h2>Editar ficha de Fábula Última</h2>
     {props.serverError && <p role="alert">{props.serverError}</p>}
     {!validation.valid && <div role="alert"><h3>Corrija os campos obrigatórios</h3><ul>{validation.issues.map((issue, index) => <li key={`${issue.path}-${index}`}>{issue.path}: {issue.message}</li>)}</ul></div>}
@@ -119,7 +119,7 @@ export function FabulaUltimaViewer(props: SystemViewerProps<Monster>) {
     const amount = spell.cost.value === null ? 'não definido' : typeof spell.cost.value === 'number' ? `${spell.cost.value} PM` : spell.cost.value;
     return `${spellCostKindLabel(spell.cost.kind)}: ${amount}`;
   };
-  return <article className="detail-content">
+  return <article className="detail-content fu-monster-sheet" role="dialog" aria-modal="true" aria-label={`Ficha de ${document.name}`}>
     <p className="kicker">FÁBULA ÚLTIMA</p><h2>{document.name}</h2>
     <p>{speciesLabel(document.species)} · nível {document.level} · {rankLabel(document.rank.kind)} · vilão {villainLabel(document.villain.kind)}</p>
     {props.record.imageDataUrl && <img src={props.record.imageDataUrl} alt={`Imagem de ${document.name}`} />}
