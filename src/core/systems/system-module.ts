@@ -57,6 +57,37 @@ export interface ImportContext {
   nextId(): string;
 }
 
+/** Opaque source bytes passed to a system-owned importer. The host does not parse the source format. */
+export interface ExternalImportSource {
+  fileName: string;
+  mediaType: string;
+  bytes: Uint8Array;
+}
+
+export interface ExternalImporterDescriptor {
+  /** Stable, globally unique identifier used by the host to resolve an importer. */
+  id: string;
+  displayName: string;
+  fileExtensions: readonly string[];
+  mediaTypes: readonly string[];
+}
+
+export interface ExternalImportContext extends ImportContext {
+  systemCode: SystemCode;
+}
+
+export interface ExternalImportResult<TDocument extends CoreMonsterDocument = CoreMonsterDocument> {
+  monsters: readonly TDocument[];
+  warnings?: readonly ValidationIssue[];
+  infos?: readonly ValidationIssue[];
+}
+
+/** A system-owned adapter for a source format outside the shared BMD package formats. */
+export interface ExternalImporter<TDocument extends CoreMonsterDocument = CoreMonsterDocument> {
+  descriptor: ExternalImporterDescriptor;
+  import(source: ExternalImportSource, context: ExternalImportContext): Promise<ExternalImportResult<TDocument>> | ExternalImportResult<TDocument>;
+}
+
 export type ValidationSeverity = 'error' | 'warning' | 'info';
 
 export interface ValidationIssue {
@@ -130,6 +161,8 @@ export interface RpgSystemModule<TDocument extends CoreMonsterDocument = CoreMon
   project(document: TDocument): MonsterIndexProjection;
   facets: readonly FacetDefinition[];
   portable: PortableCodec<TDocument>;
+  /** Optional system-owned import adapters; the host discovers them through SystemRegistry. */
+  externalImporters?: readonly ExternalImporter<TDocument>[];
   Editor: ComponentType<SystemEditorProps<TDocument>>;
   Viewer: ComponentType<SystemViewerProps<TDocument>>;
 }
