@@ -113,6 +113,7 @@ export function FabulaUltimaEditor(props: SystemEditorProps<Monster>) {
 
 export function FabulaUltimaViewer(props: SystemViewerProps<Monster>) {
   const { document } = props.record;
+  const [imageOpen, setImageOpen] = useState(false);
   const calculation = calculateFabulaUltima({ ...document, authoredPowerCount: document.traits.length });
   const spellCost = (spell: Monster['spells'][number]) => {
     if (spell.cost.kind === 'special') return `${spellCostKindLabel(spell.cost.kind)}: ${spell.cost.value ?? 'detalhes na descrição'}`;
@@ -120,9 +121,8 @@ export function FabulaUltimaViewer(props: SystemViewerProps<Monster>) {
     return `${spellCostKindLabel(spell.cost.kind)}: ${amount}`;
   };
   return <article className="detail-content fu-monster-sheet" role="dialog" aria-modal="true" aria-label={`Ficha de ${document.name}`}>
-    <p className="kicker">FÁBULA ÚLTIMA</p><h2>{document.name}</h2>
-    <p>{speciesLabel(document.species)} · nível {document.level} · {rankLabel(document.rank.kind)} · vilão {villainLabel(document.villain.kind)}</p>
-    {props.record.imageDataUrl && <img src={props.record.imageDataUrl} alt={`Imagem de ${document.name}`} />}
+    <header className="monster-sheet-header"><button className="back-link" onClick={props.onClose}>← Voltar à biblioteca</button><div className="sheet-actions"><button className="secondary-button" onClick={props.onEdit}>Editar</button><button className="secondary-button" onClick={() => props.onArchive(document.status !== 'archived')}>{document.status === 'archived' ? 'Desarquivar' : 'Arquivar'}</button><button className="danger-button" onClick={props.onTrash}>Remover</button><button className="secondary-button" onClick={props.onExport}>Exportar</button></div></header>
+    <div className="fu-sheet-identity"><div><p className="kicker">FÁBULA ÚLTIMA</p><h2>{document.name}{props.titleAccessory}</h2><p>{speciesLabel(document.species)} · nível {document.level} · {rankLabel(document.rank.kind)} · vilão {villainLabel(document.villain.kind)}</p></div>{props.record.imageDataUrl && <button type="button" className="monster-sheet-image fu-sheet-image" onClick={() => setImageOpen(true)} aria-label={`Ampliar imagem de ${document.name}`}><img src={props.record.imageDataUrl} alt={`Imagem de ${document.name}`} /><span>Ampliar imagem</span></button>}</div>
     <h3>Atributos</h3><p>VIG d{document.attributes.might} · DES d{document.attributes.dexterity} · AST d{document.attributes.insight} · VON d{document.attributes.will}</p>
     <h3>Estatísticas calculadas</h3><dl>{Object.entries(calculation.stats).map(([key, value]) => <div key={key}><dt>{statLabels[key] ?? key}</dt><dd>{value ?? 'indisponível'}</dd></div>)}</dl>
     <details><summary>Composição dos cálculos</summary><ul>{calculation.contributions.map((item, index) => <li key={`${item.stat}-${index}`}>{statLabels[item.stat] ?? item.stat}: {item.origin.detail} ({item.value})</li>)}</ul></details>
@@ -156,6 +156,6 @@ export function FabulaUltimaViewer(props: SystemViewerProps<Monster>) {
     {document.phases.length > 0 && <><h3>Fases e regras</h3>{document.phases.map((phase, index) => <section key={index}><h4>{phase.name}</h4><p>Gatilho: {phase.trigger || 'Não definido'}</p><p>Mudanças: {phase.changes || 'Nenhuma'}</p><p>Regras: {phase.text || 'Nenhuma'}</p></section>)}</>}
     {document.notes && <><h3>Notas</h3><p>{document.notes}</p></>}
     {document.sources.length > 0 && <><h3>Referências</h3><ul>{document.sources.map((source, index) => <li key={index}>{source.title}{source.page ? `, p. ${source.page}` : ''}{source.notes ? ` — ${source.notes}` : ''}</li>)}</ul></>}
-    <div className="form-actions"><button type="button" onClick={props.onEdit}>Editar</button><button type="button" className="secondary-button" onClick={() => props.onArchive(document.status !== 'archived')}>{document.status === 'archived' ? 'Reativar' : 'Arquivar'}</button><button type="button" className="secondary-button" onClick={props.onTrash}>Mover para lixeira</button><button type="button" className="secondary-button" onClick={props.onExport}>Exportar</button><button type="button" className="secondary-button" onClick={props.onClose}>Fechar</button></div>
+    {imageOpen && props.record.imageDataUrl && <div className="image-viewer-backdrop" role="presentation" onClick={() => setImageOpen(false)}><section className="image-viewer" role="dialog" aria-modal="true" aria-label={`Imagem de ${document.name}`}><button type="button" className="dialog-close" aria-label="Fechar imagem" onClick={() => setImageOpen(false)}>×</button><img src={props.record.imageDataUrl} alt={`Imagem ampliada de ${document.name}`} /></section></div>}
   </article>;
 }

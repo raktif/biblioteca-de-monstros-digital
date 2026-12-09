@@ -498,9 +498,16 @@ body:has(.monster-sheet-overlay) { overflow: hidden; }
 .fu-monster-form .form-actions { position: sticky; bottom: 0; z-index: 2; grid-column: 1/-1; display: flex; justify-content: flex-end; gap: 10px; padding: 14px; border-top: 1px solid #d9d0dd; background: #fffF; }
 .fu-monster-form .form-actions button[type=submit] { min-height: 42px; padding: 0 20px; border: 0; border-radius: 4px; color: #fff; background: #63376b; font-weight: 750; }
 .fu-monster-form .form-actions .secondary-button { min-height: 42px; }
-.fu-monster-sheet { width: min(100%,920px); margin: 32px auto; padding: clamp(20px,4vw,48px); border: 1px solid #d9d0dd; border-radius: 5px; color: #292430; background: #fff; box-shadow: 0 12px 40px #24172b20; }
-.fu-monster-sheet > .kicker { color: #8a6c37; }
-.fu-monster-sheet > h2 { margin: 0; padding: 10px 14px; border-bottom: 3px solid #75477a; color: #fff; background: linear-gradient(90deg,#63366c,#b49bb7); font-family: Georgia,serif; font-size: clamp(26px,4vw,40px); text-transform: uppercase; }
+.fu-monster-sheet { width: 100%; min-height: 100vh; margin: 0; padding: 0 0 72px; border: 0; border-radius: 0; color: #292430; background: #f5f7f4; box-shadow: none; }
+.fu-monster-sheet > :not(.monster-sheet-header):not(.image-viewer-backdrop) { width: min(calc(100% - 36px),1040px); margin-right: auto; margin-left: auto; }
+.fu-monster-sheet > .monster-sheet-header { width: 100%; }
+.fu-sheet-identity { display: grid; grid-template-columns: minmax(0,1fr) 140px; align-items: start; gap: 20px; padding-top: 34px; }
+.fu-sheet-identity > div { min-width: 0; }
+.fu-sheet-identity > div > .kicker { margin-top: 4px; }
+.fu-sheet-identity > div > h2 { margin: 0; padding: 10px 14px; border-bottom: 3px solid #75477a; color: #fff; background: linear-gradient(90deg,#63366c,#b49bb7); font-family: Georgia,serif; font-size: clamp(26px,4vw,40px); overflow-wrap: anywhere; }
+.fu-sheet-identity > div > p:last-child { line-height: 1.65; }
+.fu-monster-sheet .fu-sheet-image { width: 140px; height: 190px; margin: 0; border-color: #d9d0dd; border-radius: 3px; background: #eee9ef; }
+.fu-monster-sheet .fu-sheet-image img { object-fit: contain; }
 .fu-monster-sheet > h3, .fu-monster-sheet > section > h3 { margin: 24px 0 10px; padding: 5px 10px; border-left: 4px solid #774b7e; color: #fff; background: linear-gradient(90deg,#704478,#eee7f0); font-family: Georgia,serif; font-size: 17px; text-transform: uppercase; }
 .fu-monster-sheet > p { line-height: 1.65; }
 .fu-monster-sheet > img { display: block; width: min(100%,420px); max-height: 360px; margin: 20px auto; object-fit: contain; }
@@ -517,7 +524,7 @@ body:has(.monster-sheet-overlay) { overflow: hidden; }
 .app-shell[data-theme="night"] .fu-monster-form > fieldset > div, .app-shell[data-theme="night"] .fu-monster-form > fieldset > dl > div { border-color: #514257; background: #2b2430; }
 .app-shell[data-theme="night"] .fu-monster-form > fieldset > dl dd, .app-shell[data-theme="night"] .fu-monster-sheet > dl dd { color: #f1eaf3; }
 .app-shell[data-theme="night"] .fu-monster-sheet > dl > div { background: #211d25; }
-@media(max-width:700px) { .fu-monster-form > fieldset { grid-template-columns: minmax(0,1fr); padding: 14px; } .fu-monster-form > fieldset > div { grid-template-columns: minmax(0,1fr); } .fu-monster-sheet > .form-actions > button { flex: 1 1 130px; } }
+@media(max-width:700px) { .fu-monster-form > fieldset { grid-template-columns: minmax(0,1fr); padding: 14px; } .fu-monster-form > fieldset > div { grid-template-columns: minmax(0,1fr); } .fu-sheet-identity { grid-template-columns: minmax(0,1fr) 112px; gap: 12px; padding-top: 22px; } .fu-monster-sheet .fu-sheet-image { width: 112px; height: 158px; } }
 .operation-progress-backdrop * { cursor: progress !important; }
 .operation-progress-dialog { width: min(100%, 500px); padding: 30px; }
 .operation-progress-dialog h2 { font-size: 25px; }
