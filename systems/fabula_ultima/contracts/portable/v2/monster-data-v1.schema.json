@@ -234,6 +234,61 @@
       "items": {
         "$ref": "#/$defs/source"
       }
+    },
+    "description": {
+      "type": "string",
+      "maxLength": 50000
+    },
+    "sourceLocale": {
+      "type": "string",
+      "minLength": 2,
+      "maxLength": 35,
+      "pattern": "^[A-Za-z]{2,8}(?:-[A-Za-z0-9]{1,8})*$"
+    },
+    "actions": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/textEntry"
+      }
+    },
+    "conditionImmunities": {
+      "type": "array",
+      "maxItems": 6,
+      "uniqueItems": true,
+      "items": {
+        "enum": [
+          "shaken",
+          "dazed",
+          "enraged",
+          "poisoned",
+          "weak",
+          "slow"
+        ]
+      }
+    },
+    "sourceMetadata": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "sourceFormat",
+        "adapterVersion",
+        "unmapped"
+      ],
+      "properties": {
+        "sourceFormat": {
+          "const": "fultimator-json"
+        },
+        "adapterVersion": {
+          "const": 1
+        },
+        "unmapped": {
+          "type": "array",
+          "maxItems": 32,
+          "items": {
+            "$ref": "#/$defs/unmappedSourceValue"
+          }
+        }
+      }
     }
   },
   "$defs": {
@@ -378,6 +433,13 @@
         },
         "text": {
           "$ref": "#/$defs/freeText"
+        },
+        "weaponItemCode": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 120
         }
       }
     },
@@ -751,6 +813,26 @@
         },
         "sha256": {
           "$ref": "#/$defs/hash"
+        }
+      }
+    },
+    "unmappedSourceValue": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "path",
+        "rawJson"
+      ],
+      "properties": {
+        "path": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 500
+        },
+        "rawJson": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4096
         }
       }
     }

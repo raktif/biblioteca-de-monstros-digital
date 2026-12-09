@@ -1,0 +1,73 @@
+{
+  "name": "Orc Hero",
+  "level": 20,
+  "species": "humanoid",
+  "rank": { "kind": "elite" },
+  "villain": { "kind": "minor" },
+  "attributes": { "might": 10, "dexterity": 8, "insight": 6, "will": 8 },
+  "traits": [
+    { "name": "Bold", "text": null },
+    { "name": "Commanding", "text": null },
+    { "name": "Ruthless", "text": null }
+  ],
+  "description": "Pack leader of a roving band of orcs",
+  "sourceLocale": "en",
+  "affinities": {
+    "physical": "resistant", "air": "neutral", "bolt": "neutral", "dark": "resistant",
+    "earth": "neutral", "fire": "neutral", "ice": "neutral", "light": "neutral", "poison": "neutral"
+  },
+  "conditionImmunities": ["shaken"],
+  "equipment": [
+    { "kind": "armor", "itemCode": "armor.brigandine.v1", "name": "Brigandine", "category": null, "hands": null, "notes": null },
+    { "kind": "weapon", "itemCode": "basic.waraxe", "name": "Waraxe", "category": "heavy", "hands": 2, "notes": null }
+  ],
+  "attacks": [
+    {
+      "name": "Waraxe",
+      "weaponItemCode": "basic.waraxe",
+      "range": "melee",
+      "targetDefense": "defense",
+      "damageType": "physical",
+      "condition": null,
+      "text": null
+    }
+  ],
+  "actions": [
+    {
+      "name": "Engage",
+      "text": "Designates one person to be tangled with in a melee. If the target attacks anybody else, they receive a -2 penalty to their attacks."
+    },
+    { "name": "Get up!", "text": "Temporarily revives an orc with 5 hp" }
+  ],
+  "phases": [{ "name": "Fase única", "trigger": null, "changes": null, "text": null }],
+  "sourceMetadata": {
+    "sourceFormat": "fultimator-json",
+    "adapterVersion": 1,
+    "unmapped": [
+      { "path": "/armor/cost", "rawJson": "150" },
+      { "path": "/armor/init", "rawJson": "-2" },
+      { "path": "/armor/martial", "rawJson": "true" },
+      { "path": "/armor/defbonus", "rawJson": "0" },
+      { "path": "/armor/mdefbonus", "rawJson": "0" },
+      { "path": "/armor/def", "rawJson": "10" },
+      { "path": "/armor/mdef", "rawJson": "0" },
+      { "path": "/weaponattacks/0/weapon/damage", "rawJson": "14" },
+      { "path": "/weaponattacks/0/weapon/cost", "rawJson": "250" },
+      { "path": "/weaponattacks/0/weapon/category", "rawJson": "\"Heavy\"" },
+      { "path": "/weaponattacks/0/weapon/martial", "rawJson": "true" },
+      { "path": "/weaponattacks/0/weapon/type", "rawJson": "\"physical\"" },
+      { "path": "/weaponattacks/0/weapon/att2", "rawJson": "\"might\"" },
+      { "path": "/weaponattacks/0/weapon/hands", "rawJson": "2" },
+      { "path": "/weaponattacks/0/weapon/range", "rawJson": "\"melee\"" },
+      { "path": "/weaponattacks/0/weapon/prec", "rawJson": "0" },
+      { "path": "/weaponattacks/0/weapon/att1", "rawJson": "\"might\"" },
+      { "path": "/weaponattacks/0/special", "rawJson": "[]" },
+      { "path": "/actions/0/spCost", "rawJson": "\"1\"" },
+      { "path": "/extra/init", "rawJson": "true" },
+      { "path": "/extra/def", "rawJson": "2" },
+      { "path": "/extra/mDef", "rawJson": "1" },
+      { "path": "/extra/precision", "rawJson": "true" },
+      { "path": "/extra/hp", "rawJson": "\"0\"" }
+    ]
+  }
+}

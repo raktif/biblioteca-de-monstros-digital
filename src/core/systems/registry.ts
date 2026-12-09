@@ -42,6 +42,7 @@ function validateExternalImporterDescriptor(descriptor: ExternalImporterDescript
   if (typeof descriptor.id !== 'string' || !descriptor.id.trim()
       || typeof descriptor.displayName !== 'string' || !descriptor.displayName.trim()
       || !validExtensions || !validMediaTypes
+      || (descriptor.maxFileBytes !== undefined && (!Number.isSafeInteger(descriptor.maxFileBytes) || descriptor.maxFileBytes <= 0))
       || (descriptor.fileExtensions.length === 0 && descriptor.mediaTypes.length === 0)) {
     throw new Error('EXTERNAL_IMPORTER_DESCRIPTOR_INVALID');
   }

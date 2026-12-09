@@ -55,6 +55,21 @@ export interface FabulaUltimaMonsterDomainV1 {
   phases: Phase[];
   notes: string;
   sources: Source[];
+  description?: string;
+  sourceLocale?: string;
+  actions?: TextEntry[];
+  /**
+   * @maxItems 6
+   */
+  conditionImmunities?: ('shaken' | 'dazed' | 'enraged' | 'poisoned' | 'weak' | 'slow')[];
+  sourceMetadata?: {
+    sourceFormat: 'fultimator-json';
+    adapterVersion: 1;
+    /**
+     * @maxItems 32
+     */
+    unmapped: UnmappedSourceValue[];
+  };
 }
 export interface Image {
   path: string;
@@ -79,6 +94,7 @@ export interface Attack {
   damageType: 'physical' | 'air' | 'bolt' | 'dark' | 'earth' | 'fire' | 'ice' | 'light' | 'poison';
   condition?: 'shaken' | 'dazed' | 'enraged' | 'poisoned' | 'weak' | 'slow' | null;
   text: FreeText;
+  weaponItemCode?: string | null;
 }
 export interface TextEntry {
   name: string;
@@ -102,4 +118,8 @@ export interface Source {
   title: string;
   page: FreeText;
   notes: FreeText;
+}
+export interface UnmappedSourceValue {
+  path: string;
+  rawJson: string;
 }

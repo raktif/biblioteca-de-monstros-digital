@@ -9,6 +9,7 @@ export type { CalculationInput, CalculationNotice, Contribution, Origin } from '
 import { FabulaUltimaEditor, FabulaUltimaViewer } from './PortableNotice';
 import { affinityStates, ranks, species } from './vocabularies';
 import type { CreateDraftContext, FacetDefinition, PortableCodec, RpgSystemModule } from '../../../src/core/systems/system-module';
+import { fultimatorJsonV1Importer } from '../importers/fultimator-json-v1';
 
 const portable: PortableCodec<FabulaUltimaMonsterDomainV1> = {
   exportMonster: (document, imagePath) => {
@@ -64,6 +65,7 @@ export const systemModule: RpgSystemModule<FabulaUltimaMonsterDomainV1> = {
     { key: 'affinity', label: 'Afinidade', selection: 'multi', options: affinityStates.filter(([value]) => value !== 'neutral').map(([value, label]) => ({ value, label })), valuesFromSummary: (summary) => (summary as { facets?: Record<string, string[]> }).facets?.affinity ?? [] },
   ] satisfies readonly FacetDefinition[],
   portable,
+  externalImporters: [fultimatorJsonV1Importer],
   Editor: (props) => createElement(FabulaUltimaEditor, props),
   Viewer: (props) => createElement(FabulaUltimaViewer, props),
 };

@@ -70,6 +70,8 @@ export interface ExternalImporterDescriptor {
   displayName: string;
   fileExtensions: readonly string[];
   mediaTypes: readonly string[];
+  /** Optional source-file limit enforced by the generic host before reading bytes. */
+  maxFileBytes?: number;
 }
 
 export interface ExternalImportContext extends ImportContext {

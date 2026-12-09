@@ -1924,6 +1924,55 @@ mod tests {
         );
     }
 
+    #[tokio::test]
+    async fn fultimator_orc_hero_payload_survives_native_sqlite_create_and_reload() {
+        let data_dir = TestDataDir::new();
+        let state = crate::database::AppState::new(data_dir.0.clone());
+        let pool = state.pool().await.unwrap();
+        let library_id = "70000000-0000-4000-8000-000000000014";
+        sqlx::query("INSERT INTO libraries (id, system_code, name, sort_name, created_at, updated_at) VALUES (?, 'fabula_ultima', 'Biblioteca Orc Hero', 'biblioteca orc hero', '2026-12-09T00:00:00Z', '2026-12-09T00:00:00Z')")
+            .bind(library_id).execute(&pool).await.unwrap();
+
+        let mut document: Value = serde_json::from_str(include_str!(
+            "../../systems/fabula_ultima/fixtures/valid-monster.json"
+        ))
+        .unwrap();
+        let expected: Value = serde_json::from_str(include_str!(
+            "../../systems/fabula_ultima/fixtures/orc-hero-expected.json"
+        ))
+        .unwrap();
+        for (key, value) in expected.as_object().unwrap() {
+            document[key] = value.clone();
+        }
+
+        let created = super::create_monster(&state, library_id.to_owned(), document, None)
+            .await
+            .unwrap();
+        let id = created.document["id"].as_str().unwrap().to_owned();
+        let reloaded = super::get_by_id(&pool, &data_dir.0, &id).await.unwrap();
+        assert_eq!(reloaded.document["actions"], expected["actions"]);
+        assert_eq!(reloaded.document["attacks"], expected["attacks"]);
+        assert_eq!(reloaded.document["equipment"], expected["equipment"]);
+        assert_eq!(reloaded.document["sourceMetadata"], expected["sourceMetadata"]);
+        assert_eq!(reloaded.document["rowVersion"], 1);
+
+        let stored_json: String = sqlx::query_scalar("SELECT document_json FROM monsters WHERE id = ?")
+            .bind(&id).fetch_one(&pool).await.unwrap();
+        let stored: Value = serde_json::from_str(&stored_json).unwrap();
+        let serialized = serde_json::to_string(&stored).unwrap();
+        for forbidden in [
+            "8R9QeJwrGwVgJDRZeYw3", "m75NPXeazlbcdTlGCPm4QwDBC0X2", "KG",
+            "publishedAt", "published", "searchString", "imgurl",
+        ] {
+            assert!(!serialized.contains(forbidden), "persisted document leaked {forbidden}");
+        }
+        assert_eq!(
+            sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM monsters WHERE id = ?")
+                .bind(&id).fetch_one(&pool).await.unwrap(),
+            1
+        );
+    }
+
     async fn restored_documents(path: &Path) -> Vec<(String, String)> {
         let database_path = if path.is_dir() {
             path.join("library.db.sqlite")
