@@ -18,34 +18,45 @@ const viewerProps = (document = monster, imageDataUrl: string | null = null) => 
 
 afterEach(cleanup);
 
-describe('Fábula Última Viewer current UI baseline', () => {
-  it('records the current no-image Guardião de Latão presentation and visible game data', () => {
+describe('Fábula Última Viewer P0.1 presentation', () => {
+  it('shows the no-image identity and core combat values in the first section', () => {
     render(<FabulaUltimaViewer {...viewerProps()} />);
 
     expect(screen.getByRole('heading', { name: monster.name })).toBeTruthy();
-    expect(screen.getByText('VIG d8 · DES d6 · AST d6 · VON d8')).toBeTruthy();
-    expect(screen.getByText('Estatísticas calculadas')).toBeTruthy();
-    expect(screen.getByText('Pontos de Vida máximos').parentElement?.textContent).toContain('50');
-    expect(screen.getByText('Ponto de Crise').parentElement?.textContent).toContain('25');
-    expect(screen.getByText('Pontos de Mana máximos').parentElement?.textContent).toContain('45');
+    const stat = (label: string) => screen.getByText(label, { exact: true }).nextElementSibling?.textContent;
+    expect(stat('DES')).toBe('d6');
+    expect(stat('AST')).toBe('d6');
+    expect(stat('VIG')).toBe('d8');
+    expect(stat('VON')).toBe('d8');
+    expect(stat('PV máximo')).toBe('50');
+    expect(stat('Crise')).toBe('25');
+    expect(stat('PM máximo')).toBe('45');
+    expect(stat('DEF efetiva')).toBe('10');
+    expect(stat('DEF.M efetiva')).toBe('6');
     expect(screen.getByText('Fogo: Vulnerável')).toBeTruthy();
     expect(screen.getByText('Veneno: Imune')).toBeTruthy();
     expect(screen.getByText(/Punho de latão/)).toBeTruthy();
     expect(screen.queryByRole('button', { name: /Ampliar imagem/ })).toBeNull();
+    expect(screen.getByText(/Traços registrados:/)).toBeTruthy();
   });
 
-  it('records that the current image is standalone and opens the existing lightbox', () => {
+  it('places an image beside the summary and opens an accessible lightbox', () => {
     const imageDataUrl = 'data:image/png;base64,aW1hZ2U=';
     render(<FabulaUltimaViewer {...viewerProps(monster, imageDataUrl)} />);
 
     const thumbnail = screen.getByRole('button', { name: `Ampliar imagem de ${monster.name}` });
     expect(within(thumbnail).getByRole('img', { name: `Imagem de ${monster.name}` })).toBeTruthy();
     expect(thumbnail.className).toContain('fu-sheet-image');
+    expect(thumbnail.parentElement?.className).toContain('has-image');
     expect(screen.queryByRole('dialog', { name: `Imagem de ${monster.name}` })).toBeNull();
 
     fireEvent.click(thumbnail);
-    expect(document.querySelector('.image-viewer')).toBeTruthy();
+    expect(screen.getByRole('dialog', { name: `Imagem de ${monster.name}` })).toBeTruthy();
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Fechar imagem' }));
     expect(document.querySelector('.image-viewer img')?.getAttribute('alt')).toBe(`Imagem ampliada de ${monster.name}`);
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(screen.queryByRole('dialog', { name: `Imagem de ${monster.name}` })).toBeNull();
+    expect(document.activeElement).toBe(thumbnail);
   });
 
   it('records the current treatment of a populated spell and long description', () => {
@@ -57,7 +68,7 @@ describe('Fábula Última Viewer current UI baseline', () => {
     expect(screen.getByText('Feitiços')).toBeTruthy();
     expect(screen.getAllByRole('listitem').some((item) => /Raio ígneo — Custo por alvo: 3 PM/.test(item.textContent ?? ''))).toBe(true);
     expect(screen.getByText('Descrição')).toBeTruthy();
-    expect(screen.getByText(/Descrição extensa de referência/)).toBeTruthy();
+    expect(screen.getAllByText(/Descrição extensa de referência/).length).toBeGreaterThan(0);
   });
 
   it('records that unresolved imported source data is shown in a disclosure section', () => {

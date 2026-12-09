@@ -48,13 +48,22 @@ describe('Fábula Última FU-3 sheet interactions', () => {
     const onArchive = vi.fn();
     render(<FabulaUltimaViewer record={{ document: monster, imageDataUrl: null }} titleAccessory={null} onClose={vi.fn()} onEdit={onEdit} onArchive={onArchive} onTrash={vi.fn()} onExport={vi.fn()} />);
     expect(screen.getByRole('heading', { name: monster.name })).toBeTruthy();
-    expect(screen.getByText('Estatísticas calculadas')).toBeTruthy();
+    expect(screen.getByText('PV máximo', { exact: true })).toBeTruthy();
+    expect(screen.getByText('Crise', { exact: true })).toBeTruthy();
+    expect(screen.getByText('DEF efetiva', { exact: true })).toBeTruthy();
     expect(screen.getByText(/Corpo a corpo; alvo: Defesa; dano: Físico; condição: Nenhuma/)).toBeTruthy();
     expect(screen.getByText(/Armadura; categoria e empunhadura não se aplicam; item-base do catálogo: Brigantina/)).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Editar' }));
     fireEvent.click(screen.getByRole('button', { name: 'Arquivar' }));
     expect(onEdit).toHaveBeenCalledOnce();
     expect(onArchive).toHaveBeenCalledWith(true);
+  });
+
+  it('renders the host favorite accessory and only one calculation disclosure', () => {
+    render(<FabulaUltimaViewer record={{ document: monster, imageDataUrl: null }} titleAccessory={<button type="button" aria-label="Favorito">★</button>} onClose={vi.fn()} onEdit={vi.fn()} onArchive={vi.fn()} onTrash={vi.fn()} onExport={vi.fn()} />);
+    expect(screen.getByRole('button', { name: 'Favorito' })).toBeTruthy();
+    expect(screen.getAllByText('Composição dos cálculos', { exact: true })).toHaveLength(1);
+    expect(document.querySelectorAll('.fu-stat-composition')).toHaveLength(1);
   });
 
   it('shows spell cost kind and value as distinct information', () => {

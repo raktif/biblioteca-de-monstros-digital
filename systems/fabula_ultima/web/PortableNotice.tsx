@@ -1,16 +1,14 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { SystemEditorProps, SystemViewerProps } from '../../../src/core/systems/system-module';
 import type { FabulaUltimaMonsterDomainV1 } from './generated/monster-v1';
 import { calculateFabulaUltima } from './calculations';
 import { affinityStates, attributeDice, attackRanges, conditions, damageTypes, equipmentKindLabel, equipmentKinds, handCountLabel, handCounts, ranks, species, spellCostKindLabel, spellCostKinds, targetDefenses, weaponCategories, weaponCategoryLabel, villains } from './vocabularies';
 import { validateFabulaUltima } from './validation';
 import equipmentCatalog from '../catalogs/v1/equipment.json';
+import { buildFabulaUltimaViewModel } from './view-model';
 
 type Monster = FabulaUltimaMonsterDomainV1;
 const labels = { might: 'Vigor', dexterity: 'Destreza', insight: 'Astúcia', will: 'Vontade', physical: 'Físico', air: 'Ar', bolt: 'Raio', dark: 'Trevas', earth: 'Terra', fire: 'Fogo', ice: 'Gelo', light: 'Luz', poison: 'Veneno' } as const;
-const speciesLabel = (value: string) => species.find(([code]) => code === value)?.[1] ?? value;
-const rankLabel = (value: string) => ranks.find(([code]) => code === value)?.[1] ?? value;
-const villainLabel = (value: string) => villains.find(([code]) => code === value)?.[1] ?? value;
 const affinityLabel = (value: string) => affinityStates.find(([code]) => code === value)?.[1] ?? value;
 const statLabels: Record<string, string> = { hp: 'Pontos de Vida máximos', crisis: 'Ponto de Crise', mp: 'Pontos de Mana máximos', initiative: 'Iniciativa', defense: 'Defesa', magicDefense: 'Defesa Mágica', precision: 'Precisão', magic: 'Magia', damageBonus: 'Bônus de dano', turnsPerRound: 'Turnos por rodada' };
 const catalogEntry = (code: string | null | undefined) => equipmentCatalog.items.find((item) => item.code === code);
@@ -114,7 +112,22 @@ export function FabulaUltimaEditor(props: SystemEditorProps<Monster>) {
 export function FabulaUltimaViewer(props: SystemViewerProps<Monster>) {
   const { document } = props.record;
   const [imageOpen, setImageOpen] = useState(false);
-  const calculation = calculateFabulaUltima({ ...document, authoredPowerCount: document.traits.length });
+  const viewModel = buildFabulaUltimaViewModel(document);
+  const calculation = calculateFabulaUltima(document);
+  const portraitButton = useRef<HTMLButtonElement>(null);
+  const closeImageButton = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (!imageOpen) return;
+    closeImageButton.current?.focus();
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setImageOpen(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      portraitButton.current?.focus();
+    };
+  }, [imageOpen]);
   const spellCost = (spell: Monster['spells'][number]) => {
     if (spell.cost.kind === 'special') return `${spellCostKindLabel(spell.cost.kind)}: ${spell.cost.value ?? 'detalhes na descrição'}`;
     const amount = spell.cost.value === null ? 'não definido' : typeof spell.cost.value === 'number' ? `${spell.cost.value} PM` : spell.cost.value;
@@ -122,10 +135,20 @@ export function FabulaUltimaViewer(props: SystemViewerProps<Monster>) {
   };
   return <article className="detail-content fu-monster-sheet" role="dialog" aria-modal="true" aria-label={`Ficha de ${document.name}`}>
     <header className="monster-sheet-header"><button className="back-link" onClick={props.onClose}>← Voltar à biblioteca</button><div className="sheet-actions"><button className="secondary-button" onClick={props.onEdit}>Editar</button><button className="secondary-button" onClick={() => props.onArchive(document.status !== 'archived')}>{document.status === 'archived' ? 'Desarquivar' : 'Arquivar'}</button><button className="danger-button" onClick={props.onTrash}>Remover</button><button className="secondary-button" onClick={props.onExport}>Exportar</button></div></header>
-    <div className="fu-sheet-identity"><div><p className="kicker">FÁBULA ÚLTIMA</p><h2>{document.name}{props.titleAccessory}</h2><p>{speciesLabel(document.species)} · nível {document.level} · {rankLabel(document.rank.kind)} · vilão {villainLabel(document.villain.kind)}</p></div>{props.record.imageDataUrl && <button type="button" className="monster-sheet-image fu-sheet-image" onClick={() => setImageOpen(true)} aria-label={`Ampliar imagem de ${document.name}`}><img src={props.record.imageDataUrl} alt={`Imagem de ${document.name}`} /><span>Ampliar imagem</span></button>}</div>
-    <h3>Atributos</h3><p>VIG d{document.attributes.might} · DES d{document.attributes.dexterity} · AST d{document.attributes.insight} · VON d{document.attributes.will}</p>
-    <h3>Estatísticas calculadas</h3><dl>{Object.entries(calculation.stats).map(([key, value]) => <div key={key}><dt>{statLabels[key] ?? key}</dt><dd>{value ?? 'indisponível'}</dd></div>)}</dl>
-    <details><summary>Composição dos cálculos</summary><ul>{calculation.contributions.map((item, index) => <li key={`${item.stat}-${index}`}>{statLabels[item.stat] ?? item.stat}: {item.origin.detail} ({item.value})</li>)}</ul></details>
+    <div className={props.record.imageDataUrl ? 'fu-sheet-identity has-image' : 'fu-sheet-identity'}>
+      {props.record.imageDataUrl && <button ref={portraitButton} type="button" className="monster-sheet-image fu-sheet-image" onClick={() => setImageOpen(true)} aria-label={`Ampliar imagem de ${document.name}`}><img src={props.record.imageDataUrl} alt={`Imagem de ${document.name}`} /><span>Ampliar imagem</span></button>}
+      <div className="fu-sheet-introduction"><div className="fu-sheet-title-row"><h2 id="fu-monster-title" className="monster-title-with-favorite">{viewModel.identity.name}{props.titleAccessory}</h2><p>Nível {viewModel.identity.level} <span aria-hidden="true">◆</span> {viewModel.identity.species}</p></div><p className="fu-sheet-rank">{viewModel.identity.rank}{viewModel.identity.soldiersEquivalent ? ` (${viewModel.identity.soldiersEquivalent} em soldados)` : ''}{viewModel.identity.villain !== 'Nenhum' ? ` · Vilão ${viewModel.identity.villain}` : ''}</p>{viewModel.identity.description && <p className="fu-sheet-description">{viewModel.identity.description}</p>}{viewModel.sections.registeredTraits && <p className="fu-sheet-traits"><strong>Traços registrados:</strong> {viewModel.sections.registeredTraits.map((trait) => trait.name).join(', ')}</p>}</div>
+    </div>
+    <dl className="fu-primary-stat-ribbon" aria-label={`Atributos e estatísticas de ${viewModel.identity.name}`}>
+      {viewModel.attributes.map((attribute) => <div className="fu-primary-stat" key={attribute.key}><dt>{attribute.label}</dt><dd>d{attribute.die}</dd></div>)}
+      <div className="fu-primary-stat fu-hp-stat"><dt>PV máximo</dt><dd>{viewModel.statistics.hp ?? 'A revisar'}</dd></div>
+      <div className="fu-primary-stat fu-crisis-stat"><dt>Crise</dt><dd>{viewModel.statistics.crisis ?? 'A revisar'}</dd></div>
+      <div className="fu-primary-stat fu-mp-stat"><dt>PM máximo</dt><dd>{viewModel.statistics.mp ?? 'A revisar'}</dd></div>
+      <div className="fu-primary-stat"><dt>Iniciativa</dt><dd>{viewModel.statistics.initiative ?? 'A revisar'}</dd></div>
+      <div className="fu-primary-stat"><dt>DEF efetiva</dt><dd>{viewModel.statistics.defense ?? 'A revisar'}</dd></div>
+      <div className="fu-primary-stat"><dt>DEF.M efetiva</dt><dd>{viewModel.statistics.magicDefense ?? 'A revisar'}</dd></div>
+    </dl>
+    <details className="fu-stat-composition"><summary>Composição dos cálculos</summary><ul>{calculation.contributions.map((item, index) => <li key={`${item.stat}-${index}`}>{statLabels[item.stat] ?? item.stat}: {item.origin.detail} ({item.value})</li>)}</ul></details>
     <h3>Afinidades</h3><ul>{damageTypes.map(([code, label]) => <li key={code}>{label}: {affinityLabel(document.affinities[code])}</li>)}</ul>
     {document.equipment.length > 0 && <><h3>Equipamento</h3><ul>{document.equipment.map((item, index) => {
       const linkedItem = catalogEntry(item.itemCode);
@@ -156,6 +179,6 @@ export function FabulaUltimaViewer(props: SystemViewerProps<Monster>) {
     {document.phases.length > 0 && <><h3>Fases e regras</h3>{document.phases.map((phase, index) => <section key={index}><h4>{phase.name}</h4><p>Gatilho: {phase.trigger || 'Não definido'}</p><p>Mudanças: {phase.changes || 'Nenhuma'}</p><p>Regras: {phase.text || 'Nenhuma'}</p></section>)}</>}
     {document.notes && <><h3>Notas</h3><p>{document.notes}</p></>}
     {document.sources.length > 0 && <><h3>Referências</h3><ul>{document.sources.map((source, index) => <li key={index}>{source.title}{source.page ? `, p. ${source.page}` : ''}{source.notes ? ` — ${source.notes}` : ''}</li>)}</ul></>}
-    {imageOpen && props.record.imageDataUrl && <div className="image-viewer-backdrop" role="presentation" onClick={() => setImageOpen(false)}><section className="image-viewer" role="dialog" aria-modal="true" aria-label={`Imagem de ${document.name}`}><button type="button" className="dialog-close" aria-label="Fechar imagem" onClick={() => setImageOpen(false)}>×</button><img src={props.record.imageDataUrl} alt={`Imagem ampliada de ${document.name}`} /></section></div>}
+    {imageOpen && props.record.imageDataUrl && <div className="image-viewer-backdrop" role="presentation" onClick={() => setImageOpen(false)}><section className="image-viewer" role="dialog" aria-modal="true" aria-label={`Imagem de ${document.name}`} onClick={(event) => event.stopPropagation()}><button ref={closeImageButton} type="button" className="dialog-close" aria-label="Fechar imagem" onClick={() => setImageOpen(false)}>×</button><img src={props.record.imageDataUrl} alt={`Imagem ampliada de ${document.name}`} /></section></div>}
   </article>;
 }
