@@ -1953,22 +1953,40 @@ mod tests {
         assert_eq!(reloaded.document["actions"], expected["actions"]);
         assert_eq!(reloaded.document["attacks"], expected["attacks"]);
         assert_eq!(reloaded.document["equipment"], expected["equipment"]);
-        assert_eq!(reloaded.document["sourceMetadata"], expected["sourceMetadata"]);
+        assert_eq!(
+            reloaded.document["sourceMetadata"],
+            expected["sourceMetadata"]
+        );
         assert_eq!(reloaded.document["rowVersion"], 1);
 
-        let stored_json: String = sqlx::query_scalar("SELECT document_json FROM monsters WHERE id = ?")
-            .bind(&id).fetch_one(&pool).await.unwrap();
+        let stored_json: String =
+            sqlx::query_scalar("SELECT document_json FROM monsters WHERE id = ?")
+                .bind(&id)
+                .fetch_one(&pool)
+                .await
+                .unwrap();
         let stored: Value = serde_json::from_str(&stored_json).unwrap();
         let serialized = serde_json::to_string(&stored).unwrap();
         for forbidden in [
-            "8R9QeJwrGwVgJDRZeYw3", "m75NPXeazlbcdTlGCPm4QwDBC0X2", "KG",
-            "publishedAt", "published", "searchString", "imgurl",
+            "8R9QeJwrGwVgJDRZeYw3",
+            "m75NPXeazlbcdTlGCPm4QwDBC0X2",
+            "KG",
+            "publishedAt",
+            "published",
+            "searchString",
+            "imgurl",
         ] {
-            assert!(!serialized.contains(forbidden), "persisted document leaked {forbidden}");
+            assert!(
+                !serialized.contains(forbidden),
+                "persisted document leaked {forbidden}"
+            );
         }
         assert_eq!(
             sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM monsters WHERE id = ?")
-                .bind(&id).fetch_one(&pool).await.unwrap(),
+                .bind(&id)
+                .fetch_one(&pool)
+                .await
+                .unwrap(),
             1
         );
     }
@@ -2896,6 +2914,219 @@ mod tests {
                 .name,
             "Goblin"
         );
+    }
+
+    #[tokio::test]
+    #[ignore = "manual FU-5 SQLite performance measurement; run with --ignored --nocapture"]
+    async fn fu5_database_performance_at_100_1000_and_10000_monsters() {
+        use std::time::Instant;
+
+        let data_dir = TestDataDir::new();
+        let state = crate::database::AppState::new(data_dir.0.clone());
+        let pool = state.pool().await.unwrap();
+        let library_id = "72000000-0000-4000-8000-000000000001";
+        sqlx::query("INSERT INTO libraries (id, system_code, name, sort_name, created_at, updated_at) VALUES (?, 'fabula_ultima', 'FU-5 performance', 'fu-5 performance', '2026-12-09T00:00:00Z', '2026-12-09T00:00:00Z')")
+            .bind(library_id)
+            .execute(&pool)
+            .await
+            .unwrap();
+
+        let module = crate::system_registry::registry()
+            .require("fabula_ultima")
+            .unwrap();
+        let mut next_index = 0usize;
+        let mut report = Vec::new();
+
+        for target_count in [100usize, 1_000, 10_000] {
+            let mut tx = pool.begin().await.unwrap();
+            while next_index < target_count {
+                let id = format!("72000000-0000-4000-8000-{next_index:012x}");
+                let name = format!("Orc Hero {next_index:05}");
+                let mut document: Value = serde_json::from_str(include_str!(
+                    "../../systems/fabula_ultima/fixtures/valid-monster.json"
+                ))
+                .unwrap();
+                document["id"] = serde_json::json!(id);
+                document["libraryId"] = serde_json::json!(library_id);
+                document["name"] = serde_json::json!(name);
+                document["species"] = serde_json::json!("humanoid");
+                document["rank"]["kind"] = serde_json::json!("elite");
+                document["affinities"]["physical"] = serde_json::json!("resistant");
+                document["traits"][0]["name"] = serde_json::json!("Ruthless");
+                document["status"] = serde_json::json!("active");
+                document["rowVersion"] = serde_json::json!(1);
+                let document_json = serde_json::to_string(&document).unwrap();
+                let projection = crate::monster_projection::normalize_projection(
+                    module.project(&document).unwrap(),
+                );
+                let sort_name = crate::monster_projection::normalize_search(&name);
+
+                sqlx::query("INSERT INTO monsters (id, library_id, name, sort_name, status, schema_key, schema_version, document_json, image_path, thumbnail_path, image_hash, image_width, image_height, content_hash, created_at, updated_at, row_version) VALUES (?, ?, ?, ?, 'active', 'fabula_ultima.monster', 1, ?, NULL, NULL, NULL, NULL, NULL, ?, '2026-12-09T00:00:00Z', '2026-12-09T00:00:00Z', 1)")
+                    .bind(&id)
+                    .bind(library_id)
+                    .bind(&name)
+                    .bind(&sort_name)
+                    .bind(&document_json)
+                    .bind("a".repeat(64))
+                    .execute(&mut *tx)
+                    .await
+                    .unwrap();
+                sqlx::query("INSERT INTO monster_index (monster_id, secondary_label, search_text) VALUES (?, ?, ?)")
+                    .bind(&id)
+                    .bind(projection.secondary_label)
+                    .bind(projection.search_text.join(" "))
+                    .execute(&mut *tx)
+                    .await
+                    .unwrap();
+                for facet in projection.facets {
+                    sqlx::query("INSERT INTO monster_facets (monster_id, facet_key, facet_value) VALUES (?, ?, ?)")
+                        .bind(&id)
+                        .bind(facet.key)
+                        .bind(facet.value)
+                        .execute(&mut *tx)
+                        .await
+                        .unwrap();
+                }
+                next_index += 1;
+            }
+            tx.commit().await.unwrap();
+
+            let mut query = MonsterListQuery {
+                library_id: library_id.into(),
+                status: "active".into(),
+                search: format!("orc hero {:05}", target_count - 1),
+                facets: Default::default(),
+                favorite_only: false,
+                sort_direction: "asc".into(),
+                page: 0,
+                page_size: 50,
+            };
+            query
+                .facets
+                .insert("species".into(), vec!["humanoid".into()]);
+            query.facets.insert("rank".into(), vec!["elite".into()]);
+            query
+                .facets
+                .insert("affinity".into(), vec!["resistant".into()]);
+
+            let mut search_samples = Vec::new();
+            for _ in 0..9 {
+                let started = Instant::now();
+                let page = list_monster_page(&pool, &data_dir.0, &query).await.unwrap();
+                search_samples.push(started.elapsed().as_micros());
+                assert_eq!(page.total, 1);
+                assert_eq!(
+                    page.items[0].name,
+                    format!("Orc Hero {:05}", target_count - 1)
+                );
+            }
+            search_samples.sort_unstable();
+            let search_p50_us = search_samples[search_samples.len() / 2];
+
+            query.search = "ruthless".into();
+            let mut trait_search_samples = Vec::new();
+            for _ in 0..9 {
+                let started = Instant::now();
+                let page = list_monster_page(&pool, &data_dir.0, &query).await.unwrap();
+                trait_search_samples.push(started.elapsed().as_micros());
+                assert_eq!(page.total, target_count as i64);
+            }
+            trait_search_samples.sort_unstable();
+            let trait_search_p50_us = trait_search_samples[trait_search_samples.len() / 2];
+
+            let mut create_samples = Vec::new();
+            let mut update_samples = Vec::new();
+            let mut archive_samples = Vec::new();
+            let mut trash_samples = Vec::new();
+            let mut restore_samples = Vec::new();
+            for cycle in 0..5 {
+                let mut operation_document: Value = serde_json::from_str(include_str!(
+                    "../../systems/fabula_ultima/fixtures/valid-monster.json"
+                ))
+                .unwrap();
+                let created_name = format!("FU-5 operation {target_count}-{cycle}");
+                let updated_name = format!("FU-5 updated {target_count}-{cycle}");
+                operation_document["name"] = serde_json::json!(created_name);
+                let started = Instant::now();
+                let created =
+                    super::create_monster(&state, library_id.into(), operation_document, None)
+                        .await
+                        .unwrap();
+                create_samples.push(started.elapsed().as_micros());
+                let id = created.document["id"].as_str().unwrap().to_owned();
+
+                let mut updated_document = created.document.clone();
+                updated_document["name"] = serde_json::json!(&updated_name);
+                let started = Instant::now();
+                let updated = super::update_monster(
+                    &state,
+                    id.clone(),
+                    updated_document,
+                    None,
+                    false,
+                    created.document["rowVersion"].as_i64().unwrap(),
+                )
+                .await
+                .unwrap();
+                update_samples.push(started.elapsed().as_micros());
+
+                let started = Instant::now();
+                let archived = super::set_monster_archived(
+                    &state,
+                    id.clone(),
+                    true,
+                    updated.document["rowVersion"].as_i64().unwrap(),
+                )
+                .await
+                .unwrap();
+                archive_samples.push(started.elapsed().as_micros());
+
+                let started = Instant::now();
+                super::move_monster_to_trash(
+                    &state,
+                    id.clone(),
+                    archived.document["rowVersion"].as_i64().unwrap(),
+                )
+                .await
+                .unwrap();
+                trash_samples.push(started.elapsed().as_micros());
+
+                let started = Instant::now();
+                super::restore_monster(&state, id.clone()).await.unwrap();
+                restore_samples.push(started.elapsed().as_micros());
+
+                let restored = super::get_by_id(&pool, &data_dir.0, &id).await.unwrap();
+                super::move_monster_to_trash(
+                    &state,
+                    id.clone(),
+                    restored.document["rowVersion"].as_i64().unwrap(),
+                )
+                .await
+                .unwrap();
+                super::delete_monster_permanently(&state, id, updated_name)
+                    .await
+                    .unwrap();
+            }
+            for samples in [
+                &mut create_samples,
+                &mut update_samples,
+                &mut archive_samples,
+                &mut trash_samples,
+                &mut restore_samples,
+            ] {
+                samples.sort_unstable();
+            }
+            let p50 = |samples: &[u128]| samples[samples.len() / 2];
+
+            report.push(format!(
+                "N={target_count}: name+facets p50={search_p50_us}us, trait+facets p50={trait_search_p50_us}us, create p50={}us, update p50={}us, archive p50={}us, trash p50={}us, restore p50={}us",
+                p50(&create_samples), p50(&update_samples), p50(&archive_samples), p50(&trash_samples), p50(&restore_samples)
+            ));
+        }
+
+        for line in report {
+            println!("FU5_BENCH {line}");
+        }
     }
 
     #[test]

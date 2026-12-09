@@ -19,7 +19,7 @@ type ImportReport = ExternalImportResult<Monster>;
 
 const mappedTopLevel = new Set([
   'dataType', 'name', 'lvl', 'species', 'rank', 'villain', 'soldiersEquivalent', 'traits', 'attributes', 'affinities', 'immunities',
-  'armor', 'weapon', 'weaponattacks', 'attacks', 'actions', 'phases', 'language', 'description', 'imgurl',
+  'armor', 'weapon', 'weaponattacks', 'attacks', 'actions', 'spells', 'phases', 'language', 'description', 'imgurl',
   'published', 'publishedAt', 'uid', 'id', 'createdBy', 'searchString', 'extra',
 ]);
 const privateKeyNames = new Set([
@@ -60,6 +60,7 @@ function shouldRetainUnmapped(path: string): boolean {
   return /^\/extra\/(?:init|precision|hp|def|mDef)$/i.test(path)
     || path === '/weapon/damage'
     || /^\/actions\/\d+\/spCost$/.test(path)
+    || path === '/spells'
     || /^\/(?:attacks|weaponattacks)\/\d+(?:\/.*)?$/.test(path)
     || /^\/(?:armor|weapon)(?:\/.*)?$/.test(path)
     || /^\/phases(?:\/.*)?$/.test(path)
@@ -357,13 +358,23 @@ function mappedDocument(source: JsonRecord, context: Parameters<ExternalImporter
   const speciesKey = typeof source.species === 'string' ? source.species.trim().toLocaleLowerCase('en-US') : '';
   const species = speciesMap[speciesKey];
   if (!species) throw new Error('FULTIMATOR_ENUM_UNKNOWN: /species');
-  const rank = enumValue(source.rank, ['soldier', 'elite', 'champion'] as const, '/rank');
+  const rankText = typeof source.rank === 'string' ? source.rank.trim().toLocaleLowerCase('en-US') : source.rank;
+  const championRank = typeof rankText === 'string' ? /^champion([1-9]\d*)$/.exec(rankText) : null;
+  const rank = championRank ? 'champion' : enumValue(rankText, ['soldier', 'elite', 'champion'] as const, '/rank');
   const villain = source.villain === undefined ? 'none' : enumValue(source.villain, ['none', 'minor', 'major', 'supreme'] as const, '/villain');
   let soldiersEquivalent: number | undefined;
   if (rank === 'champion') {
-    const rawCount = source.soldiersEquivalent;
-    if (rawCount === undefined) throw new Error('FULTIMATOR_FIELD_REQUIRED: /soldiersEquivalent');
-    soldiersEquivalent = parseInteger(rawCount, '/soldiersEquivalent', 1, 9999);
+    if (championRank) {
+      soldiersEquivalent = parseInteger(Number(championRank[1]), '/rank', 1, 9999);
+      if (source.soldiersEquivalent !== undefined
+        && parseInteger(source.soldiersEquivalent, '/soldiersEquivalent', 1, 9999) !== soldiersEquivalent) {
+        throw new Error('FULTIMATOR_FIELD_CONFLICT: /rank/soldiersEquivalent');
+      }
+    } else {
+      const rawCount = source.soldiersEquivalent;
+      if (rawCount === undefined) throw new Error('FULTIMATOR_FIELD_REQUIRED: /soldiersEquivalent');
+      soldiersEquivalent = parseInteger(rawCount, '/soldiersEquivalent', 1, 9999);
+    }
   } else if (source.soldiersEquivalent !== undefined) {
     warnings.push(issue('FULTIMATOR_FIELD_UNMAPPED', '/soldiersEquivalent', 'Campo externo não aplicável à patente reconhecida; preservado sem interpretação.'));
     addUnmapped('/soldiersEquivalent', source.soldiersEquivalent, unmapped, warnings, budget);
@@ -398,12 +409,16 @@ function mappedDocument(source: JsonRecord, context: Parameters<ExternalImporter
   ];
   const actions = mapActions(source.actions, warnings, unmapped, budget);
   const phases = mapPhases(source.phases, warnings, unmapped, budget);
+  if (source.spells !== undefined) {
+    warnings.push(issue('FULTIMATOR_SPELLS_UNRESOLVED', '/spells', 'Feitiços externos preservados como dados de origem; sua estrutura e semântica não foram confirmadas e não alimentam mecânicas.'));
+    addUnmapped('/spells', source.spells, unmapped, warnings, budget);
+  }
 
   if (source.description !== undefined && typeof source.description !== 'string') throw new Error('FULTIMATOR_FIELD_INVALID: /description');
   if (source.imgurl !== undefined && typeof source.imgurl !== 'string') throw new Error('FULTIMATOR_FIELD_INVALID: /imgurl');
   const description = typeof source.description === 'string' ? source.description : undefined;
   const language = typeof source.language === 'string' && /^[A-Za-z]{2,8}(?:-[A-Za-z0-9]{1,8})*$/.test(source.language) ? source.language : undefined;
-  if (source.language !== undefined && !language) warnings.push(issue('FULTIMATOR_LANGUAGE_UNRESOLVED', '/language', 'Idioma externo inv�lido; valor n�o importado.'));
+  if (source.language !== undefined && !language) warnings.push(issue('FULTIMATOR_LANGUAGE_UNRESOLVED', '/language', 'Idioma externo inválido; valor não importado.'));
   for (const field of ['published', 'publishedAt'] as const) if (source[field] !== undefined) infos.push(issue('FULTIMATOR_PLATFORM_FIELD_IGNORED', `/${field}`, 'Metadado de publicação externa não importado para o documento ou pacote portátil.', 'info'));
   for (const field of ['uid', 'id', 'createdBy'] as const) if (source[field] !== undefined) warnings.push(issue('FULTIMATOR_SENSITIVE_FIELD_REMOVED', `/${field}`, 'Identificador externo ou dado pessoal removido; não foi armazenado.'));
   if (source.searchString !== undefined) infos.push(issue('FULTIMATOR_PLATFORM_FIELD_IGNORED', '/searchString', 'Índice externo não importado; será recalculado pela BMD.', 'info'));

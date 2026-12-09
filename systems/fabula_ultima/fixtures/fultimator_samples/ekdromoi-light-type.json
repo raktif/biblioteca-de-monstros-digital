@@ -1,0 +1,104 @@
+{
+  "species": "Construct",
+  "name": "Ekdromoi - Light-Type (Combat Configuration)",
+  "spells": [
+    {
+      "range": "melee",
+      "mp": "20",
+      "attr2": "dexterity",
+      "special": [],
+      "effect": "Every enemy you can see suffers **dazed**.",
+      "type": "",
+      "damagetype": "physical",
+      "name": "Stun Bombs",
+      "attr1": "dexterity",
+      "duration": "Instantaneous",
+      "itemType": "spell",
+      "target": "Special"
+    },
+    {
+      "name": "Disruption Beam",
+      "attr2": "will",
+      "type": "offensive",
+      "attr1": "insight",
+      "target": "One creature",
+      "special": [],
+      "maxTargets": 1,
+      "itemType": "spell",
+      "duration": "Instantaneous",
+      "mp": "10",
+      "effect": "The target suffers **【HR + 20】 light** damage and suffers **slow**.",
+      "damagetype": "light",
+      "range": "melee"
+    }
+  ],
+  "villain": "minor",
+  "notes": [
+    {
+      "effect": "Odd: Normal Attack -> Stun Bombs (if all targets are not dazed) OR Disruption Beam \nEven: Disruption Beam (prioritizing creatures with affected by a Spell with the duration of Scene) -> Strong Attack (prioritizing creatures with affected by a Spell with the duration of Scene that are **Slow**)",
+      "name": "Tactics"
+    }
+  ],
+  "immunities": {
+    "slow": true,
+    "shaken": true,
+    "poisoned": true
+  },
+  "description": "A hulking autonomous war machine created by unknown designers and enhanced for direct combat operations. Deployed to reinforce its masters' key assets.",
+  "lvl": 30,
+  "attributes": {
+    "might": 10,
+    "will": 8,
+    "insight": 8,
+    "dexterity": 8
+  },
+  "language": "en",
+  "affinities": {
+    "earth": "rs",
+    "fire": "im",
+    "poison": "im",
+    "light": "rs",
+    "dark": "vu",
+    "bolt": "vu",
+    "ice": "rs"
+  },
+  "rank": "champion2",
+  "traits": "Imposing, Metallic, Autonomous, Military-grade",
+  "imgurl": "",
+  "attacks": [
+    {
+      "name": "Normal Attack - Multi Missile Array",
+      "attr2": "dexterity",
+      "type": "fire",
+      "attr1": "might",
+      "special": [
+        "This attack has **multi (2)**."
+      ],
+      "range": "distance",
+      "itemType": "basic"
+    },
+    {
+      "special": [
+        "If the target is suffering from **slow**, they stop being affected by spells with a duration of **Scene**."
+      ],
+      "extraDamage": true,
+      "itemType": "basic",
+      "range": "melee",
+      "attr2": "might",
+      "attr1": "might",
+      "type": "light",
+      "name": "Strong Attack - Laser Lance"
+    }
+  ],
+  "special": [
+    {
+      "effect": "At the end of this NPC's turns, if they are suffering from **three or more status effects**, they recover from all status effects.",
+      "name": "System Refresh"
+    },
+    {
+      "effect": "This boss always treats their **Defense** score as equal to **15**. When this boss enters **Crisis**, it loses this benefit and its Normal Attack gains **multi (3)** instead.",
+      "name": "Overshield"
+    }
+  ],
+  "dataType": "npc"
+}

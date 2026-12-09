@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import original from '../fixtures/orc-hero-original.json';
 import expected from '../fixtures/orc-hero-expected.json';
+import ekdromoi from '../fixtures/fultimator_samples/ekdromoi-light-type.json';
+import ragliacci from '../fixtures/fultimator_samples/ragliacci.json';
+import scion from '../fixtures/fultimator_samples/scion-of-darkness.json';
+import solarHawk from '../fixtures/fultimator_samples/solar-hawk.json';
+import antCaptain from '../fixtures/fultimator_samples/soldier-ant-captain.json';
+import stormTroll from '../fixtures/fultimator_samples/storm-troll.json';
+import forgotten from '../fixtures/fultimator_samples/the-forgotten.json';
 import { fultimatorJsonV1Importer, importFultimatorJsonV1 } from '../importers/fultimator-json-v1';
 import { systemModule } from '../web';
 
@@ -13,6 +20,38 @@ const context = {
 const sourceFor = (value: unknown) => ({ fileName: 'orc-hero.json', mediaType: 'application/json', bytes: new TextEncoder().encode(JSON.stringify(value)) });
 
 describe('Fultimator JSON adapter v1', () => {
+  it.each([
+    ['Ekdromoi light type', ekdromoi, 30, 'construct', 'champion', 2],
+    ['Ragliacci', ragliacci, 20, 'humanoid', 'champion', 1],
+    ['Scion of Darkness', scion, 50, 'monster', 'champion', 3],
+    ['Solar Hawk', solarHawk, 30, 'elemental', 'champion', 3],
+    ['Soldier Ant Captain', antCaptain, 5, 'beast', 'elite', undefined],
+    ['Storm Troll', stormTroll, 20, 'monster', 'elite', undefined],
+    ['The Forgotten', forgotten, 60, 'monster', 'champion', 3],
+  ] as const)('imports supplied representative sample %s with normalized rank and without external IDs', (_label, source, level, species, kind, soldiersEquivalent) => {
+    const report = importFultimatorJsonV1(sourceFor(source), context);
+    const [document] = report.monsters;
+    expect(document).toMatchObject({ level, species, rank: { kind, ...(soldiersEquivalent ? { soldiersEquivalent } : {}) } });
+    expect(systemModule.validateDocument(document).valid).toBe(true);
+    expect(document.spells).toEqual([]);
+    expect(document.sourceMetadata?.unmapped).toContainEqual({ path: '/spells', rawJson: JSON.stringify(source.spells) });
+    for (const externalField of ['uid', 'createdBy', 'publishedAt', 'published', 'searchString', 'imgurl']) {
+      expect(JSON.stringify(document)).not.toContain(externalField);
+    }
+    expect(report.warnings).toEqual(expect.arrayContaining([
+      expect.objectContaining({ code: 'FULTIMATOR_SPELLS_UNRESOLVED', path: '/spells' }),
+      expect.objectContaining({ code: 'FULTIMATOR_FIELD_UNMAPPED', path: '/spells' }),
+    ]));
+  });
+
+  it('uses neutral affinities for an explicitly empty Fultimator affinity map and supports weaponless samples', () => {
+    const report = importFultimatorJsonV1(sourceFor(forgotten), context);
+    expect(report.monsters[0]?.affinities).toEqual({ physical: 'neutral', air: 'neutral', bolt: 'neutral', dark: 'neutral', earth: 'neutral', fire: 'neutral', ice: 'neutral', light: 'neutral', poison: 'neutral' });
+
+    const weaponless = importFultimatorJsonV1(sourceFor(solarHawk), context).monsters[0];
+    expect(weaponless?.equipment.some(({ kind }) => kind === 'weapon')).toBe(false);
+  });
+
   it('registers a versioned JSON importer and maps the complete user-provided Orc Hero export', () => {
     expect(fultimatorJsonV1Importer.descriptor.id).toBe('fabula_ultima.fultimator-json.v1');
     const report = importFultimatorJsonV1(sourceFor(original), context);
@@ -100,6 +139,14 @@ describe('Fultimator JSON adapter v1', () => {
     const report = importFultimatorJsonV1(sourceFor({ ...original, rank: 'champion', soldiersEquivalent: 4 }), context);
     expect(report.monsters[0]?.rank).toEqual({ kind: 'champion', soldiersEquivalent: 4 });
     expect(report.warnings.some(({ code, path }) => code === 'FULTIMATOR_FIELD_UNKNOWN' && path === '/soldiersEquivalent')).toBe(false);
+  });
+
+  it.each([
+    ['an invalid champion suffix', 'champion0', undefined, 'FULTIMATOR_ENUM_UNKNOWN: /rank'],
+    ['a champion count above the supported range', 'champion10000', undefined, 'FULTIMATOR_FIELD_INVALID: /rank'],
+    ['a conflicting champion suffix and count', 'champion2', 3, 'FULTIMATOR_FIELD_CONFLICT: /rank/soldiersEquivalent'],
+  ])('rejects %s without silently changing the rank', (_label, rank, soldiersEquivalent, message) => {
+    expect(() => importFultimatorJsonV1(sourceFor({ ...original, rank, soldiersEquivalent }), context)).toThrow(message);
   });
 
   it('associates a normalized weapon attack with its known weapon only when mechanics are explicit', () => {
