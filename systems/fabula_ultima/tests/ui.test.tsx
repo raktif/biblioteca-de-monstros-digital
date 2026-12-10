@@ -14,7 +14,9 @@ describe('Fábula Última FU-3 sheet interactions', () => {
   it('edits identity and repeatable powers then submits the changed document', async () => {
     const onSave = vi.fn();
     render(<FabulaUltimaEditor {...editorProps(onSave)} />);
-    expect(screen.getByText('Iniciativa', { exact: true }).parentElement?.textContent).toContain('4');
+    const editorMain = within(screen.getByLabelText('Prévia e orçamento da ficha')).getByRole('heading', { name: 'Orçamento de poderes' }).closest('.fu-editor-layout')?.querySelector('.fu-editor-main');
+    expect(editorMain).toBeTruthy();
+    expect(within(editorMain as HTMLElement).getByText('Iniciativa', { exact: true }).parentElement?.textContent).toContain('4');
     expect(screen.queryByLabelText('Categoria da arma')).toBeNull();
     fireEvent.change(screen.getByLabelText('Nome'), { target: { value: 'Guardião revisto' } });
     fireEvent.change(screen.getAllByLabelText('Tipo de equipamento')[0]!, { target: { value: 'weapon' } });
@@ -24,7 +26,7 @@ describe('Fábula Última FU-3 sheet interactions', () => {
     expect((screen.getAllByLabelText('Tipo de equipamento')[0] as HTMLSelectElement).value).toBe('armor');
     fireEvent.change(screen.getAllByLabelText('Tipo de equipamento')[0]!, { target: { value: 'weapon' } });
     fireEvent.click(screen.getByRole('button', { name: 'Confirmar classe e remover vínculo incompatível' }));
-    expect(screen.getByText('Iniciativa', { exact: true }).parentElement?.textContent).toContain('6');
+    expect(within(editorMain as HTMLElement).getByText('Iniciativa', { exact: true }).parentElement?.textContent).toContain('6');
     fireEvent.change(screen.getAllByLabelText('Categoria da arma')[0]!, { target: { value: 'sword' } });
     fireEvent.change(screen.getAllByLabelText('Empunhadura')[0]!, { target: { value: '2' } });
     fireEvent.change(screen.getAllByLabelText('Item do catálogo de equipamento')[0]!, { target: { value: 'basic.waraxe' } });
@@ -59,14 +61,15 @@ describe('Fábula Última FU-3 sheet interactions', () => {
 
   it('groups each editing task under a visible section heading', () => {
     render(<FabulaUltimaEditor {...editorProps()} />);
+    const editorMain = screen.getByRole('button', { name: 'Mostrar prévia' }).closest('form')?.querySelector('.fu-editor-main') as HTMLElement;
     for (const heading of [
       'Informações básicas', 'Atributos e progressão', 'Defesas, afinidades e condições',
       'Equipamento', 'Ataques básicos', 'Feitiços', 'Traços e poderes', 'Outras ações',
       'Notas, fases e regras', 'Referências',
     ]) {
-      expect(screen.getByRole('heading', { name: heading, level: 3 })).toBeTruthy();
+      expect(within(editorMain).getByRole('heading', { name: heading, level: 3 })).toBeTruthy();
     }
-    expect(screen.getAllByRole('heading', { level: 3 }).every((heading) => heading.closest('.fu-editor-section'))).toBe(true);
+    expect(within(editorMain).getAllByRole('heading', { level: 3 }).every((heading) => heading.closest('.fu-editor-section'))).toBe(true);
   });
 
   it('defines consistent FU styles for repeatable card controls while excluding files and checkboxes', () => {
@@ -87,6 +90,36 @@ describe('Fábula Última FU-3 sheet interactions', () => {
     fireEvent.change(rank, { target: { value: 'soldier' } });
     fireEvent.change(rank, { target: { value: 'champion' } });
     expect((screen.getByLabelText('Equivalente em soldados (N)') as HTMLInputElement).value).toBe('7');
+  });
+
+  it('updates the shared sheet preview immediately when an attribute changes', () => {
+    render(<FabulaUltimaEditor {...editorProps()} />);
+    const preview = screen.getByLabelText('Prévia e orçamento da ficha');
+    expect(within(preview).getByText('PV máximo').parentElement?.textContent).toContain('50');
+    fireEvent.click(within(screen.getByRole('group', { name: 'Vigor' })).getByRole('radio', { name: 'd10' }));
+    expect(within(preview).getByText('PV máximo').parentElement?.textContent).toContain('60');
+  });
+
+  it('never infers used or remaining powers from narrative traits', () => {
+    const narrativeTraits = structuredClone(monster);
+    narrativeTraits.traits = [{ name: 'Astuto', text: 'Traço de personalidade.' }, { name: 'Paciente', text: null }];
+    render(<FabulaUltimaEditor {...editorProps()} initial={narrativeTraits} />);
+    const preview = screen.getByLabelText('Prévia e orçamento da ficha');
+    expect(within(preview).getByText('Poderes disponíveis').parentElement?.textContent).toContain('3');
+    expect(within(preview).getByText('Poderes utilizados').parentElement?.textContent).toContain('Não verificado');
+    expect(within(preview).getByText('Poderes restantes').parentElement?.textContent).toContain('A revisar');
+    expect(within(preview).getByText(/não separa Traços típicos de poderes adquiridos/)).toBeTruthy();
+  });
+
+  it('toggles the responsive preview without discarding the draft', () => {
+    render(<FabulaUltimaEditor {...editorProps()} />);
+    fireEvent.change(screen.getByLabelText('Nome'), { target: { value: 'Rascunho preservado' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Mostrar prévia' }));
+    expect(screen.getByRole('button', { name: 'Ocultar prévia' }).getAttribute('aria-expanded')).toBe('true');
+    fireEvent.click(screen.getByRole('button', { name: 'Ocultar prévia' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Mostrar prévia' }));
+    expect((screen.getByLabelText('Nome') as HTMLInputElement).value).toBe('Rascunho preservado');
+    expect(screen.getByRole('heading', { name: 'Rascunho preservado' })).toBeTruthy();
   });
 
   it('renders computed stats and sheet actions in the viewer', () => {

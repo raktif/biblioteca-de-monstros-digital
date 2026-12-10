@@ -64,6 +64,36 @@
 .fu-editor-advanced > fieldset > dl, .fu-editor-advanced > fieldset > details, .fu-editor-advanced > fieldset > ul, .fu-editor-advanced > fieldset > p { grid-column:1/-1; }
 .fu-editor-advanced > section { padding:0 16px 16px; }
 .fu-editor-advanced h4 { color:var(--fu-green); }
+.fu-editor-layout { display:grid; grid-template-columns:minmax(0,1fr) minmax(330px,.72fr); align-items:start; gap:18px; }
+.fu-editor-main { display:grid; min-width:0; gap:16px; }
+.fu-preview-toggle { display:none; }
+.fu-editor-preview { position:sticky; top:100px; display:grid; min-width:0; max-height:calc(100vh - 120px); gap:14px; overflow:auto; }
+.fu-preview-sheet-section > .fu-monster-sheet { width:100%; min-height:0; max-height:58vh; overflow:auto; padding:0 12px 16px; background:var(--fu-surface); }
+.fu-monster-sheet.is-preview > :not(.monster-sheet-header):not(.image-viewer-backdrop) { width:100%; }
+.fu-monster-sheet.is-preview .fu-sheet-identity { padding-top:12px; }
+.fu-monster-sheet.is-preview .fu-sheet-identity.has-image { grid-template-columns:minmax(90px,25%) minmax(0,1fr); gap:10px; }
+.fu-monster-sheet.is-preview .fu-sheet-image { height:140px; }
+.fu-monster-sheet.is-preview .fu-sheet-title-row { flex-direction:column; }
+.fu-monster-sheet.is-preview .fu-sheet-title-row h2 { font-size:20px; }
+.fu-monster-sheet.is-preview .fu-sheet-title-row > p { align-self:stretch; padding:4px 8px; border:0; font-size:11px; text-align:left; white-space:normal; }
+.fu-monster-sheet.is-preview .fu-sheet-rank { font-size:10px; }
+.fu-monster-sheet.is-preview .fu-sheet-description, .fu-monster-sheet.is-preview .fu-sheet-traits { font-size:11px; }
+.fu-monster-sheet.is-preview > dl.fu-primary-stat-ribbon { grid-template-columns:repeat(5,minmax(0,1fr)); }
+.fu-monster-sheet.is-preview .fu-primary-stat { min-height:44px; padding:5px 2px; }
+.fu-monster-sheet.is-preview .fu-primary-stat dt { font-size:8px; }
+.fu-monster-sheet.is-preview .fu-primary-stat dd { font-size:13px; }
+.fu-monster-sheet.is-preview .fu-affinity-strip { grid-template-columns:repeat(3,minmax(0,1fr)); }
+.fu-monster-sheet.is-preview .fu-affinity-cell:nth-child(3n) { border-right:0; }
+.fu-monster-sheet.is-preview .fu-affinity-cell:nth-child(n+4) { border-top:1px solid var(--fu-line); }
+.fu-monster-sheet.is-preview .fu-affinity-cell > button { min-height:38px; }
+.fu-monster-sheet.is-preview .fu-rule-row { padding:5px 2px; font-size:11px; }
+.fu-monster-sheet.is-preview .fu-rule-meta, .fu-monster-sheet.is-preview .fu-rule-effect { font-size:10px; }
+.fu-power-budget-values { display:grid; gap:0; padding:0 14px; }
+.fu-power-budget-values > p { display:flex; justify-content:space-between; gap:12px; margin:0; padding:10px 0; border-bottom:1px solid var(--fu-line); font-size:13px; }
+.fu-power-budget-values > p:last-child { border-bottom:0; }
+.fu-power-budget-values strong { text-align:right; }
+.fu-power-budget > details { margin:0 14px 12px; padding:8px; border:1px solid var(--fu-line); font-size:12px; }
+.fu-budget-explanation { margin:0; padding:0 14px 14px; color:var(--fu-muted); font-size:12px; line-height:1.45; }
 
 .fu-monster-sheet { width: 100%; min-height: 100vh; margin: 0; padding: 0 0 72px; border: 0; border-radius: 0; color: var(--fu-ink); background: var(--fu-surface); box-shadow: none; }
 .fu-monster-sheet > :not(.monster-sheet-header):not(.image-viewer-backdrop) { width: min(calc(100% - 36px),1040px); margin-right: auto; margin-left: auto; }
@@ -164,6 +194,15 @@
   .fu-affinity-cell:nth-child(3n) { border-right: 0; }
   .fu-affinity-cell:nth-child(n+4) { border-top: 1px solid var(--fu-line); }
   .fu-affinity-cell > button { min-height: 46px; }
+}
+
+@media(max-width:1199px) {
+  .fu-editor-layout { grid-template-columns:minmax(0,1fr); }
+  .fu-preview-toggle { display:block; justify-self:start; min-height:40px; padding:8px 12px; border:1px solid var(--fu-line); border-radius:4px; color:var(--fu-green); background:var(--fu-surface); font-weight:700; cursor:pointer; }
+  .fu-preview-toggle:focus-visible { outline:3px solid var(--fu-focus); outline-offset:2px; }
+  .fu-editor-preview { position:static; display:none; max-height:none; overflow:visible; }
+  .fu-editor-preview.is-open { display:grid; }
+  .fu-preview-sheet-section > .fu-monster-sheet { max-height:none; }
 }
 
 @media(prefers-reduced-motion:reduce) {
