@@ -224,6 +224,24 @@ describe('Fábula Última FU-3 sheet interactions', () => {
     expect(callbacks.onExport).toHaveBeenCalledOnce();
   });
 
+  it('opens the browser print flow from the FU viewer', () => {
+    const print = vi.spyOn(window, 'print').mockImplementation(() => undefined);
+    render(<FabulaUltimaViewer record={{ document: monster, imageDataUrl: null }} titleAccessory={null} onClose={vi.fn()} onEdit={vi.fn()} onArchive={vi.fn()} onTrash={vi.fn()} onExport={vi.fn()} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Imprimir / Salvar PDF' }));
+    expect(print).toHaveBeenCalledOnce();
+    print.mockRestore();
+  });
+
+  it('opens technical details for printing and restores the prior disclosure state', () => {
+    render(<FabulaUltimaViewer record={{ document: monster, imageDataUrl: null }} titleAccessory={null} onClose={vi.fn()} onEdit={vi.fn()} onArchive={vi.fn()} onTrash={vi.fn()} onExport={vi.fn()} />);
+    const details = document.querySelector<HTMLDetailsElement>('.fu-technical-details');
+    expect(details?.open).toBe(false);
+    window.dispatchEvent(new Event('beforeprint'));
+    expect(details?.open).toBe(true);
+    window.dispatchEvent(new Event('afterprint'));
+    expect(details?.open).toBe(false);
+  });
+
   it('shows an explicit review warning for imported spells and keeps raw source in technical details', () => {
     const imported = structuredClone(monster);
     const rawSpells = '[{"name":"Feitiço externo","spCost":"1"}]';

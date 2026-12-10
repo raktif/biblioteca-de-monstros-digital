@@ -242,6 +242,70 @@
   .fu-editor-section > fieldset > div { grid-template-columns:minmax(0,1fr); }
   .fu-editor-advanced > fieldset { grid-template-columns:minmax(0,1fr); }
 }
+
+/* P3: saída impressa da ficha FU. Todos os seletores permanecem no escopo FU. */
+@media print {
+  body:has(.monster-sheet-overlay .fu-monster-sheet:not(.is-preview)) { overflow: visible !important; background: #fff !important; }
+  body:has(.monster-sheet-overlay .fu-monster-sheet:not(.is-preview)) .app-shell { display: block !important; min-height: 0 !important; }
+  body:has(.monster-sheet-overlay .fu-monster-sheet:not(.is-preview)) .app-shell > :not(.monster-sheet-overlay) { display: none !important; }
+  body:has(.monster-sheet-overlay .fu-monster-sheet:not(.is-preview)) .monster-sheet-overlay {
+    position: static !important; inset: auto !important; z-index: auto !important; overflow: visible !important;
+    width: auto !important; height: auto !important; background: #fff !important;
+  }
+  .fu-monster-sheet:not(.is-preview) {
+    width: auto !important; min-height: 0 !important; max-height: none !important; overflow: visible !important;
+    margin: 0 !important; padding: 0 !important; border: 0 !important; border-radius: 0 !important;
+    color: #171717 !important; background: #fff !important; box-shadow: none !important;
+    font-size: 10pt !important; line-height: 1.35 !important; -webkit-print-color-adjust: exact; print-color-adjust: exact;
+  }
+  .fu-monster-sheet:not(.is-preview) > :not(.monster-sheet-header):not(.image-viewer-backdrop) {
+    width: auto !important; max-width: none !important; margin-left: 0 !important; margin-right: 0 !important;
+  }
+  .fu-monster-sheet .monster-sheet-header, .fu-monster-sheet .image-viewer-backdrop,
+  .fu-monster-sheet .fu-print-action, .fu-monster-sheet .monster-title-with-favorite > button,
+  .fu-monster-sheet .fu-affinity-expanded, .fu-monster-sheet .fu-sheet-image > span { display: none !important; }
+  .fu-monster-sheet .fu-sheet-identity { padding-top: 0 !important; gap: 5mm !important; }
+  .fu-monster-sheet .fu-sheet-identity.has-image { grid-template-columns: 35mm minmax(0,1fr) !important; }
+  .fu-monster-sheet .fu-sheet-image { width: 35mm !important; max-width: 35mm !important; height: 45mm !important; align-self: start !important; }
+  .fu-monster-sheet .fu-sheet-image img { width: 100% !important; height: 100% !important; object-fit: contain !important; }
+  .fu-monster-sheet .fu-sheet-title-row { break-after: avoid-page; page-break-after: avoid; }
+  .fu-monster-sheet .fu-sheet-title-row h2 { font-size: 20pt !important; overflow-wrap: anywhere; }
+  .fu-monster-sheet .fu-sheet-title-row > p { white-space: normal !important; }
+  .fu-monster-sheet .fu-sheet-title-row,
+  .fu-monster-sheet .fu-sheet-title-row h2,
+  .fu-monster-sheet .fu-sheet-title-row > p { color: #171717 !important; background: #fff !important; border-color: #555 !important; }
+  .fu-monster-sheet .fu-sheet-title-row { border-bottom: 1px solid #555 !important; }
+  .fu-monster-sheet .fu-sheet-description, .fu-monster-sheet .fu-sheet-traits,
+  .fu-monster-sheet .fu-rule-effect, .fu-monster-sheet .fu-preserved-text,
+  .fu-monster-sheet .fu-technical-details { overflow-wrap: anywhere; word-break: normal; }
+  /* A descrição continua na seção dedicada; o resumo do cabeçalho não se repete no papel. */
+  .fu-monster-sheet .fu-sheet-description { display: none !important; }
+  .fu-monster-sheet .fu-primary-stat-ribbon { grid-template-columns: repeat(5,minmax(0,1fr)) !important; }
+  .fu-monster-sheet .fu-primary-stat, .fu-monster-sheet .fu-affinity-cell,
+  .fu-monster-sheet .fu-sheet-image { break-inside: avoid-page; page-break-inside: avoid; }
+  .fu-monster-sheet .fu-sheet-identity, .fu-monster-sheet .fu-rule-row { break-inside: auto; page-break-inside: auto; }
+  .fu-monster-sheet .fu-rule-section, .fu-monster-sheet .fu-affinity-section,
+  .fu-monster-sheet .fu-technical-details { break-inside: auto; page-break-inside: auto; }
+  .fu-monster-sheet .fu-rule-section > h3, .fu-monster-sheet .fu-affinity-section > h3,
+  .fu-monster-sheet .fu-technical-details h4 { break-after: avoid-page; page-break-after: avoid; }
+  .fu-monster-sheet .fu-rule-section > h3, .fu-monster-sheet .fu-affinity-section > h3 {
+    color: #171717 !important; background: #eee !important; border-bottom: 1px solid #777;
+  }
+  .fu-monster-sheet .fu-primary-stat.fu-hp-stat, .fu-monster-sheet .fu-primary-stat.fu-crisis-stat,
+  .fu-monster-sheet .fu-primary-stat.fu-mp-stat { color: #171717 !important; background: #eee !important; }
+  .fu-monster-sheet .fu-primary-stat.fu-hp-stat dt, .fu-monster-sheet .fu-primary-stat.fu-crisis-stat dt,
+  .fu-monster-sheet .fu-primary-stat.fu-mp-stat dt, .fu-monster-sheet .fu-primary-stat.fu-hp-stat dd,
+  .fu-monster-sheet .fu-primary-stat.fu-crisis-stat dd, .fu-monster-sheet .fu-primary-stat.fu-mp-stat dd { color: #171717 !important; }
+  .fu-monster-sheet .fu-rule-section ul { padding-left: 6mm; }
+  .fu-monster-sheet .fu-rule-row { orphans: 2; widows: 2; }
+  .fu-monster-sheet .fu-rule-row > p:first-child { break-after: avoid-page; page-break-after: avoid; }
+  .fu-monster-sheet .fu-technical-details { display: block !important; margin: 6mm 0 0 !important; padding: 0 !important; border: 0 !important; }
+  .fu-monster-sheet .fu-technical-details > summary { display: none !important; }
+  .fu-monster-sheet .fu-technical-details:not([open]) > :not(summary) { display: revert !important; }
+  .fu-monster-sheet .fu-technical-details code { white-space: pre-wrap; overflow-wrap: anywhere; }
+  .fu-monster-sheet p, .fu-monster-sheet li { orphans: 2; widows: 2; }
+  .fu-monster-sheet img { max-width: 100% !important; }
+}
 @media (max-width:599px) {
   .fu-monster-sheet > :not(.monster-sheet-header):not(.image-viewer-backdrop) { width:calc(100% - 24px); }
   .fu-sheet-identity.has-image { grid-template-columns:minmax(0,1fr); gap:8px; padding-top:14px; }

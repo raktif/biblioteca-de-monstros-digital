@@ -210,6 +210,7 @@ export function FabulaUltimaViewer(props: ViewerProps) {
   const calculation = calculateFabulaUltima(document);
   const portraitButton = useRef<HTMLButtonElement>(null);
   const closeImageButton = useRef<HTMLButtonElement>(null);
+  const technicalDetails = useRef<HTMLDetailsElement>(null);
   useEffect(() => {
     if (!imageOpen) return;
     closeImageButton.current?.focus();
@@ -226,8 +227,24 @@ export function FabulaUltimaViewer(props: ViewerProps) {
       portraitButton.current?.focus();
     };
   }, [imageOpen]);
+  useEffect(() => {
+    const details = technicalDetails.current;
+    if (!details) return;
+    let wasOpenBeforePrint = details.open;
+    const openTechnicalDetails = () => {
+      wasOpenBeforePrint = details.open;
+      details.open = true;
+    };
+    const restoreTechnicalDetails = () => { details.open = wasOpenBeforePrint; };
+    window.addEventListener('beforeprint', openTechnicalDetails);
+    window.addEventListener('afterprint', restoreTechnicalDetails);
+    return () => {
+      window.removeEventListener('beforeprint', openTechnicalDetails);
+      window.removeEventListener('afterprint', restoreTechnicalDetails);
+    };
+  }, []);
   return <article className={`detail-content fu-monster-sheet${props.previewMode ? ' is-preview' : ''}`} role={props.previewMode ? undefined : 'dialog'} aria-modal={props.previewMode ? undefined : true} aria-label={`Ficha de ${document.name}`}>
-    {!props.previewMode && <header className="monster-sheet-header"><button className="back-link" onClick={props.onClose}>← Voltar à biblioteca</button><div className="sheet-actions"><button className="secondary-button" onClick={props.onEdit}>Editar</button><button className="secondary-button" onClick={() => props.onArchive(document.status !== 'archived')}>{document.status === 'archived' ? 'Desarquivar' : 'Arquivar'}</button><button className="danger-button" onClick={props.onTrash}>Remover</button><button className="secondary-button" onClick={props.onExport}>Exportar</button></div></header>}
+    {!props.previewMode && <header className="monster-sheet-header"><button className="back-link" onClick={props.onClose}>← Voltar à biblioteca</button><div className="sheet-actions"><button className="secondary-button fu-print-action" type="button" onClick={() => window.print()}>Imprimir / Salvar PDF</button><button className="secondary-button" onClick={props.onEdit}>Editar</button><button className="secondary-button" onClick={() => props.onArchive(document.status !== 'archived')}>{document.status === 'archived' ? 'Desarquivar' : 'Arquivar'}</button><button className="danger-button" onClick={props.onTrash}>Remover</button><button className="secondary-button" onClick={props.onExport}>Exportar</button></div></header>}
     <div className={props.record.imageDataUrl ? 'fu-sheet-identity has-image' : 'fu-sheet-identity'}>
       {props.record.imageDataUrl && <button ref={portraitButton} type="button" className="monster-sheet-image fu-sheet-image" onClick={() => setImageOpen(true)} aria-label={`Ampliar imagem de ${document.name}`}><img src={props.record.imageDataUrl} alt={`Imagem de ${document.name}`} /><span>Ampliar imagem</span></button>}
       <div className="fu-sheet-introduction"><div className="fu-sheet-title-row"><h2 id="fu-monster-title" className="monster-title-with-favorite">{viewModel.identity.name}{props.titleAccessory}</h2><p>Nível {viewModel.identity.level} <span aria-hidden="true">◆</span> {viewModel.identity.species}</p></div><p className="fu-sheet-rank">{viewModel.identity.rank}{viewModel.identity.soldiersEquivalent ? ` (${viewModel.identity.soldiersEquivalent} em soldados)` : ''}{viewModel.identity.villain !== 'Nenhum' ? ` · Vilão ${viewModel.identity.villain}` : ''}</p>{viewModel.identity.description && <p className="fu-sheet-description">{viewModel.identity.description}</p>}{viewModel.sections.registeredTraits && <p className="fu-sheet-traits"><strong>Traços registrados:</strong> {viewModel.sections.registeredTraits.map((trait) => trait.name).join(', ')}</p>}</div>
@@ -263,7 +280,7 @@ export function FabulaUltimaViewer(props: ViewerProps) {
     {viewModel.sections.description && <section className="fu-rule-section"><h3>Descrição</h3><p className="fu-preserved-text">{viewModel.sections.description}</p></section>}
     {viewModel.sections.phases && <section className="fu-rule-section"><h3>Fases e regras</h3>{viewModel.sections.phases.map((phase, index) => <div className="fu-rule-row" key={`${phase.name}-${index}`}><p><strong>{phase.name}</strong></p>{phase.trigger && <p className="fu-rule-effect">Gatilho: {phase.trigger}</p>}{phase.changes && <p className="fu-rule-effect">Mudanças: {phase.changes}</p>}{phase.text && <p className="fu-rule-effect">{phase.text}</p>}</div>)}</section>}
     {viewModel.technical.spellsNeedReview && <p className="fu-review-notice" role="status">Há feitiços importados preservados sem interpretação mecânica. Revise os dados de origem antes de usá-los como regras.</p>}
-    {!props.previewMode && <details className="fu-technical-details"><summary>Dados técnicos e composição dos cálculos</summary>
+    {!props.previewMode && <details ref={technicalDetails} className="fu-technical-details"><summary>Dados técnicos e composição dos cálculos</summary>
       <ul>{calculation.contributions.map((item, index) => <li key={`${item.stat}-${index}`}>{statLabels[item.stat] ?? item.stat}: {item.origin.detail} ({item.value}) — {item.origin.path}</li>)}</ul>
       {calculation.notices.length > 0 && <><h4>Avisos dos cálculos</h4><ul>{calculation.notices.map((notice, index) => <li key={`${notice.code}-${index}`}>{notice.message}</li>)}</ul></>}
       <p>Poderes disponíveis: {viewModel.powerBudget.available ?? 'A revisar'} · utilizados: {viewModel.powerBudget.used ?? 'não verificado'} · restantes: {viewModel.powerBudget.remaining ?? 'a revisar'}.</p>
