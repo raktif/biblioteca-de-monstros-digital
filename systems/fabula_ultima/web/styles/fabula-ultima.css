@@ -18,12 +18,21 @@
 }
 
 .fu-monster-form { gap: 16px; color: var(--fu-ink); }
-.fu-monster-form > h2 { margin: 0; padding: 8px 0 14px; border-bottom: 2px solid var(--fu-violet); color: var(--fu-violet); font-family: Georgia,serif; font-size: clamp(25px,3vw,34px); font-weight: 600; }
-.fu-monster-form > fieldset { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,210px),1fr)); align-items: start; gap: 14px; min-width: 0; margin: 0; padding: 18px; border: 1px solid var(--fu-line); border-top: 3px solid var(--fu-violet); border-radius: 4px; background: var(--fu-editor-surface); }
-.fu-monster-form > fieldset > legend { padding: 0 8px; color: var(--fu-violet); font-family: Georgia,serif; font-size: 17px; font-weight: 700; }
-.fu-monster-form > fieldset > label { display: grid; min-width: 0; align-content: start; gap: 6px; color: var(--fu-muted); font-size: 12px; font-weight: 700; line-height: 1.4; }
-.fu-monster-form > fieldset > label > input:not([type=file]), .fu-monster-form > fieldset > label > select, .fu-monster-form > fieldset > label > textarea { width: 100%; min-width: 0; min-height: 40px; padding: 9px 10px; border: 1px solid var(--fu-line); border-radius: 4px; color: var(--fu-ink); background: var(--fu-surface); font-size: 14px; font-family: inherit; }
-.fu-monster-form > fieldset > label > input:focus-visible, .fu-monster-form > fieldset > label > select:focus-visible, .fu-monster-form > fieldset > label > textarea:focus-visible, .fu-monster-form button:focus-visible, .fu-monster-sheet button:focus-visible { outline: 3px solid var(--fu-focus); outline-offset: 2px; }
+.fu-editor-header { position:sticky; top:0; z-index:4; display:flex; align-items:center; justify-content:space-between; gap:18px; padding:14px 20px; border-radius:4px; color:#fff; background:var(--fu-green); box-shadow:0 3px 10px #102b2020; }
+.fu-editor-header .kicker { margin:0 0 4px; color:#d9e8df; }
+.fu-editor-header h2 { margin:0; color:#fff; font-family:Georgia,serif; font-size:clamp(24px,3vw,32px); }
+.fu-editor-header p:last-child { margin:6px 0 0; color:#e2eee7; font-size:13px; }
+.fu-editor-header-actions { display:flex; flex-wrap:wrap; gap:8px; }
+.fu-editor-header-actions .secondary-button { color:#fff; border-color:#ffffff80; background:transparent; }
+.fu-editor-header-actions .primary-button { color:#284d40; background:#fff; }
+.fu-editor-section { display:grid; gap:0; overflow:hidden; border:1px solid var(--fu-line); border-radius:4px; background:var(--fu-editor-surface); }
+.fu-editor-section > h3 { margin:0; padding:12px 16px; color:#fff; background:var(--fu-green); font-size:17px; letter-spacing:.03em; text-transform:uppercase; }
+.fu-editor-section > fieldset { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,210px),1fr)); align-items: start; gap: 14px; min-width: 0; margin: 0; padding: 18px; border: 0; border-radius: 0; background: var(--fu-editor-surface); }
+.fu-monster-form > fieldset { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,210px),1fr)); align-items: start; gap: 14px; min-width: 0; margin: 0; padding: 18px; border: 1px solid var(--fu-line); border-top: 3px solid var(--fu-green); border-radius: 4px; background: var(--fu-editor-surface); }
+.fu-monster-form > fieldset > legend, .fu-editor-section > fieldset > legend { padding: 0 8px; color: var(--fu-green); font-family: Georgia,serif; font-size: 16px; font-weight: 700; }
+.fu-monster-form > fieldset > label, .fu-editor-section > fieldset > label { display: grid; min-width: 0; align-content: start; gap: 6px; color: var(--fu-muted); font-size: 12px; font-weight: 700; line-height: 1.4; }
+.fu-monster-form > fieldset > label > input:not([type=file]), .fu-monster-form > fieldset > label > select, .fu-monster-form > fieldset > label > textarea, .fu-editor-section > fieldset > label > input:not([type=file]), .fu-editor-section > fieldset > label > select, .fu-editor-section > fieldset > label > textarea { width: 100%; min-width: 0; min-height: 40px; padding: 9px 10px; border: 1px solid var(--fu-line); border-radius: 4px; color: var(--fu-ink); background: var(--fu-surface); font-size: 14px; font-family: inherit; }
+.fu-monster-form > fieldset > label > input:focus-visible, .fu-monster-form > fieldset > label > select:focus-visible, .fu-monster-form > fieldset > label > textarea:focus-visible, .fu-editor-section > fieldset > label > input:focus-visible, .fu-editor-section > fieldset > label > select:focus-visible, .fu-editor-section > fieldset > label > textarea:focus-visible, .fu-monster-form button:focus-visible, .fu-monster-sheet button:focus-visible { outline: 3px solid var(--fu-focus); outline-offset: 2px; }
 .fu-monster-form > fieldset > label > textarea { min-height: 92px; resize: vertical; }
 .fu-monster-form > fieldset > img { max-width: 100%; grid-column: 1/-1; object-fit: contain; }
 .fu-monster-form > fieldset > p, .fu-monster-form > fieldset > details, .fu-monster-form > fieldset > dl { grid-column: 1/-1; }
@@ -33,9 +42,28 @@
 .fu-monster-form > fieldset > dl dd { margin: 4px 0 0; color: var(--fu-ink); font-size: 19px; font-weight: 750; }
 .fu-monster-form > fieldset > fieldset { grid-column: 1/-1; display: flex; flex-wrap: wrap; gap: 12px 20px; margin: 0; padding: 14px; border: 1px solid var(--fu-line); }
 .fu-monster-form > fieldset > div { display: grid; grid-column: 1/-1; grid-template-columns: repeat(auto-fit,minmax(min(100%,190px),1fr)); align-items: end; gap: 12px; min-width: 0; padding: 14px; border: 1px solid var(--fu-line); border-radius: 4px; background: var(--fu-editor-row); }
-.fu-monster-form .form-actions { position: sticky; bottom: 0; z-index: 2; grid-column: 1/-1; display: flex; justify-content: flex-end; gap: 10px; padding: 14px; border-top: 1px solid var(--fu-line); background: var(--fu-surface); }
-.fu-monster-form .form-actions button[type=submit] { min-height: 42px; padding: 0 20px; border: 0; border-radius: 4px; color: #fff; background: var(--fu-green); font-weight: 750; }
-.fu-monster-form .form-actions .secondary-button { min-height: 42px; }
+.fu-monster-form .form-actions { position: static; display:flex; flex-wrap:wrap; justify-content:flex-end; gap:8px; padding:8px 0; }
+.fu-editor-section > fieldset > p, .fu-editor-section > fieldset > dl { grid-column:1/-1; }
+.fu-editor-section > fieldset > div { display:grid; grid-column:1/-1; grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr)); align-items:end; gap:12px; min-width:0; padding:14px; border:1px solid var(--fu-line); border-radius:4px; background:var(--fu-editor-row); }
+.fu-editor-section > fieldset > div > label { display:grid; min-width:0; align-content:start; gap:6px; color:var(--fu-muted); font-size:12px; font-weight:700; line-height:1.4; }
+.fu-editor-section > fieldset > div > label > input:not([type="file"]):not([type="checkbox"]):not([type="radio"]), .fu-editor-section > fieldset > div > label > select, .fu-editor-section > fieldset > div > label > textarea { box-sizing:border-box; width:100%; min-width:0; min-height:40px; padding:9px 10px; border:1px solid var(--fu-line); border-radius:4px; color:var(--fu-ink); background:var(--fu-surface); font-size:14px; font-family:inherit; }
+.fu-editor-section > fieldset > div > label > textarea { min-height:92px; resize:vertical; }
+.fu-editor-section > fieldset > div > label > input:not([type="file"]):not([type="checkbox"]):not([type="radio"]):focus-visible, .fu-editor-section > fieldset > div > label > select:focus-visible, .fu-editor-section > fieldset > div > label > textarea:focus-visible { outline:3px solid var(--fu-focus); outline-offset:2px; }
+.fu-editor-section > fieldset > div > p, .fu-editor-section > fieldset > div > [role="alert"], .fu-editor-section > fieldset > div > [role="status"] { grid-column:1/-1; }
+.fu-die-control { display:flex; flex-wrap:wrap; align-items:center; gap:6px; min-width:0; margin:0; padding:0; border:0; }
+.fu-die-control > legend { width:100%; margin-bottom:4px; color:var(--fu-ink); font-size:13px; font-weight:750; }
+.fu-die-control > label { position:relative; cursor:pointer; }
+.fu-die-control input { position:absolute; width:1px; height:1px; opacity:0; }
+.fu-die-control span { display:grid; min-width:48px; min-height:42px; place-items:center; padding:0 10px; border:1px solid var(--fu-line); border-radius:3px; color:var(--fu-ink); background:var(--fu-surface); font-weight:700; }
+.fu-die-control input:checked + span { color:#fff; border-color:var(--fu-green); background:var(--fu-green); }
+.fu-die-control input:focus-visible + span { outline:3px solid var(--fu-focus); outline-offset:2px; }
+.fu-editor-advanced { overflow:hidden; border:1px solid var(--fu-line); border-radius:4px; background:var(--fu-editor-surface); }
+.fu-editor-advanced > summary { padding:12px 16px; color:#fff; background:var(--fu-green); font-weight:750; cursor:pointer; }
+.fu-editor-advanced > fieldset { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr)); gap:14px; margin:0; padding:16px; border:0; }
+.fu-editor-advanced > fieldset > legend { color:var(--fu-green); font-weight:750; }
+.fu-editor-advanced > fieldset > dl, .fu-editor-advanced > fieldset > details, .fu-editor-advanced > fieldset > ul, .fu-editor-advanced > fieldset > p { grid-column:1/-1; }
+.fu-editor-advanced > section { padding:0 16px 16px; }
+.fu-editor-advanced h4 { color:var(--fu-green); }
 
 .fu-monster-sheet { width: 100%; min-height: 100vh; margin: 0; padding: 0 0 72px; border: 0; border-radius: 0; color: var(--fu-ink); background: var(--fu-surface); box-shadow: none; }
 .fu-monster-sheet > :not(.monster-sheet-header):not(.image-viewer-backdrop) { width: min(calc(100% - 36px),1040px); margin-right: auto; margin-left: auto; }
@@ -114,12 +142,17 @@
 .app-shell[data-theme="night"] .fu-primary-stat { background: var(--fu-surface); }
 .app-shell[data-theme="night"] .fu-primary-stat.fu-hp-stat, .app-shell[data-theme="night"] .fu-primary-stat.fu-crisis-stat { background: #8e3540; }
 .app-shell[data-theme="night"] .fu-primary-stat.fu-mp-stat { background: #126f93; }
-.app-shell[data-theme="night"] .fu-monster-form .form-actions { background: var(--fu-surface); }
-.app-shell[data-theme="night"] .fu-monster-form .form-actions button[type=submit] { color: #fff; }
+.app-shell[data-theme="night"] .fu-editor-advanced > fieldset { background:var(--fu-editor-surface); }
+.app-shell[data-theme="night"] .fu-editor-header-actions .secondary-button { color:#fff; }
 
 @media(max-width:700px) {
   .fu-monster-form > fieldset { grid-template-columns: minmax(0,1fr); padding: 14px; }
+  .fu-editor-section > fieldset { grid-template-columns:minmax(0,1fr); padding:14px; }
   .fu-monster-form > fieldset > div { grid-template-columns: minmax(0,1fr); }
+  .fu-editor-header { align-items:stretch; flex-direction:column; gap:10px; padding:12px; }
+  .fu-editor-header-actions { width:100%; }
+  .fu-editor-header-actions > button { flex:1; min-height:42px; }
+  .fu-die-control span { min-width:42px; }
   .fu-sheet-identity.has-image { grid-template-columns: 112px minmax(0,1fr); gap: 12px; padding-top: 22px; }
   .fu-monster-sheet .fu-sheet-image { width: 112px; height: 158px; }
   .fu-sheet-title-row { flex-direction: column; gap: 0; }

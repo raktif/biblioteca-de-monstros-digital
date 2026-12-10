@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { readFileSync } from 'node:fs';
 import fixture from '../fixtures/valid-monster.json';
 import { FabulaUltimaEditor, FabulaUltimaViewer } from '../web/PortableNotice';
 import type { FabulaUltimaMonsterDomainV1 } from '../web/generated/monster-v1';
@@ -41,6 +42,51 @@ describe('Fábula Última FU-3 sheet interactions', () => {
     fireEvent.change(screen.getAllByLabelText('Nível').at(-1)!, { target: { value: '99' } });
     expect(screen.getByText('Conflito de versão')).toBeTruthy();
     expect((screen.getByRole('button', { name: 'Salvar ficha' }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it('uses accessible segmented dice controls and keeps calculation audit collapsed', () => {
+    render(<FabulaUltimaEditor {...editorProps()} />);
+    expect(screen.getByRole('heading', { name: 'Editar monstro' })).toBeTruthy();
+    const mightGroup = screen.getByRole('group', { name: 'Vigor' });
+    const d8 = within(mightGroup).getByRole('radio', { name: 'd8' }) as HTMLInputElement;
+    const d10 = within(mightGroup).getByRole('radio', { name: 'd10' }) as HTMLInputElement;
+    expect(d8.checked).toBe(true);
+    fireEvent.click(d10);
+    expect(d10.checked).toBe(true);
+    expect(d8.checked).toBe(false);
+    expect(screen.getByText('Estatísticas calculadas e auditoria').closest('details')?.hasAttribute('open')).toBe(false);
+  });
+
+  it('groups each editing task under a visible section heading', () => {
+    render(<FabulaUltimaEditor {...editorProps()} />);
+    for (const heading of [
+      'Informações básicas', 'Atributos e progressão', 'Defesas, afinidades e condições',
+      'Equipamento', 'Ataques básicos', 'Feitiços', 'Traços e poderes', 'Outras ações',
+      'Notas, fases e regras', 'Referências',
+    ]) {
+      expect(screen.getByRole('heading', { name: heading, level: 3 })).toBeTruthy();
+    }
+    expect(screen.getAllByRole('heading', { level: 3 }).every((heading) => heading.closest('.fu-editor-section'))).toBe(true);
+  });
+
+  it('defines consistent FU styles for repeatable card controls while excluding files and checkboxes', () => {
+    const styles = readFileSync('systems/fabula_ultima/web/styles/fabula-ultima.css', 'utf8');
+    expect(styles).toContain('.fu-editor-section > fieldset > div > label > input:not([type="file"]):not([type="checkbox"]):not([type="radio"])');
+    expect(styles).toContain('.fu-editor-section > fieldset > div > label > select');
+    expect(styles).toContain('min-height:40px; padding:9px 10px; border:1px solid var(--fu-line)');
+    expect(styles).toContain('font-size:14px; font-family:inherit');
+    expect(styles).toContain('> label > select:focus-visible');
+  });
+
+  it('preserves champion equivalent while switching rank and back', () => {
+    render(<FabulaUltimaEditor {...editorProps()} />);
+    const rank = screen.getByLabelText('Patente') as HTMLSelectElement;
+    fireEvent.change(rank, { target: { value: 'champion' } });
+    const equivalent = screen.getByLabelText('Equivalente em soldados (N)') as HTMLInputElement;
+    fireEvent.change(equivalent, { target: { value: '7' } });
+    fireEvent.change(rank, { target: { value: 'soldier' } });
+    fireEvent.change(rank, { target: { value: 'champion' } });
+    expect((screen.getByLabelText('Equivalente em soldados (N)') as HTMLInputElement).value).toBe('7');
   });
 
   it('renders computed stats and sheet actions in the viewer', () => {
