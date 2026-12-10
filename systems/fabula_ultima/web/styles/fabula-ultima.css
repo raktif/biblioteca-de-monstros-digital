@@ -11,7 +11,7 @@
   --fu-surface: #fff;
   --fu-focus: #1c6692;
   --fu-hp: #a73e4a;
-  --fu-mp: #1985b0;
+  --fu-mp: #126c8d;
   --fu-editor-surface: #fff;
   --fu-editor-row: #faf8fb;
   --fu-editor-stat: #f5f0f6;
@@ -104,9 +104,9 @@
 .fu-monster-sheet .fu-sheet-image { width: 100%; max-width: 240px; height: 230px; margin: 0; justify-self: center; border-color: var(--fu-line); border-radius: 3px; background: var(--fu-violet-light); }
 .fu-monster-sheet .fu-sheet-image img { object-fit: contain; }
 .fu-sheet-introduction { display: flex; min-width: 0; flex-direction: column; }
-.fu-sheet-title-row { display: flex; align-items: stretch; justify-content: space-between; gap: 12px; border-bottom: 2px solid var(--fu-violet); background: linear-gradient(90deg,var(--fu-violet),#b49bb7); }
+.fu-sheet-title-row { display: flex; align-items: stretch; justify-content: space-between; gap: 12px; border-bottom: 2px solid var(--fu-violet); background: linear-gradient(90deg,var(--fu-violet) 0%,var(--fu-violet) 72%,#76517f 100%); }
 .fu-sheet-title-row h2 { min-width: 0; margin: 0; padding: 7px 12px; color: #fff; font-family: Georgia,serif; font-size: clamp(25px,3vw,34px); line-height: 1.15; overflow-wrap: anywhere; text-transform: uppercase; }
-.fu-sheet-title-row > p { flex: 0 0 auto; align-self: flex-start; margin: 0; padding: 10px 12px; border-left: 1px solid #ffffff80; color: #fff; font-size: 13px; font-weight: 750; text-align: right; white-space: nowrap; }
+.fu-sheet-title-row > p { flex: 0 0 auto; align-self: flex-start; margin: 0; padding: 10px 12px; border-left: 1px solid #ffffff80; color: #fff; background: var(--fu-violet); font-size: 13px; font-weight: 750; text-align: right; white-space: nowrap; }
 .fu-sheet-title-row > p > span { color: #e8ddea; }
 .fu-sheet-rank { margin: 7px 0; color: var(--fu-muted); font-size: 12px; font-weight: 650; }
 .fu-sheet-description { flex: 1; margin: 4px 0 12px; font-size: 14px; line-height: 1.45; white-space: pre-wrap; }
@@ -121,7 +121,7 @@
 .fu-primary-stat.fu-hp-stat dd, .fu-primary-stat.fu-crisis-stat dd, .fu-primary-stat.fu-mp-stat dd { color: #fff; }
 .fu-stat-composition { width: min(calc(100% - 36px),1040px); margin: 9px auto 14px; padding: 8px 10px; border: 1px solid var(--fu-line); font-size: 12px; }
 .fu-stat-composition summary { cursor: pointer; }
-.fu-monster-sheet > h3, .fu-monster-sheet > section > h3 { margin: 24px 0 10px; padding: 5px 10px; border-left: 4px solid var(--fu-violet); color: #fff; background: linear-gradient(90deg,var(--fu-violet),var(--fu-violet-light)); font-family: Georgia,serif; font-size: 17px; text-transform: uppercase; }
+.fu-monster-sheet > h3, .fu-monster-sheet > section > h3 { margin: 24px 0 10px; padding: 5px 10px; border-left: 4px solid var(--fu-violet); color: #fff; background: linear-gradient(90deg,var(--fu-violet) 0%,var(--fu-violet) 58%,#76517f 100%); font-family: Georgia,serif; font-size: 17px; text-transform: uppercase; }
 .fu-monster-sheet > p { line-height: 1.65; }
 .fu-monster-sheet > img { display: block; width: min(100%,420px); max-height: 360px; margin: 20px auto; object-fit: contain; }
 .fu-monster-sheet > dl { display: grid; grid-template-columns: repeat(auto-fit,minmax(160px,1fr)); gap: 1px; margin: 12px 0; border: 1px solid var(--fu-line); background: var(--fu-line); }
@@ -130,7 +130,7 @@
 .fu-monster-sheet > dl dd { margin: 5px 0 0; color: var(--fu-ink); font-size: 18px; font-weight: 750; }
 .fu-monster-sheet > details { margin: 16px 0; padding: 12px; border: 1px solid var(--fu-line); }
 .fu-affinity-section { margin-top: 14px; }
-.fu-affinity-section > h3, .fu-rule-section > h3 { margin: 14px 0 0; padding: 5px 10px; border-left: 4px solid var(--fu-violet); color: #fff; background: linear-gradient(90deg,var(--fu-violet),var(--fu-violet-light)); font-family: Georgia,serif; font-size: 16px; text-transform: uppercase; }
+.fu-affinity-section > h3, .fu-rule-section > h3 { margin: 14px 0 0; padding: 5px 10px; border-left: 4px solid var(--fu-violet); color: #fff; background: linear-gradient(90deg,var(--fu-violet),#76517f); font-family: Georgia,serif; font-size: 16px; text-transform: uppercase; }
 .fu-affinity-strip { display: grid; grid-template-columns: repeat(9,minmax(0,1fr)); border: 1px solid var(--fu-line); border-top: 0; background: var(--fu-surface); }
 .fu-affinity-cell { position: relative; min-width: 0; border-right: 1px solid var(--fu-line); }
 .fu-affinity-cell:last-child { border-right: 0; }
@@ -206,5 +206,54 @@
 }
 
 @media(prefers-reduced-motion:reduce) {
-  .fu-monster-form *, .fu-monster-sheet * { scroll-behavior: auto !important; }
+  .fu-monster-form *, .fu-monster-sheet * { scroll-behavior: auto !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
 }
+
+/* Breakpoints do módulo; zoom alto herda o layout estreito naturalmente. */
+@media (min-width:800px) and (max-width:1199px) {
+  .fu-sheet-identity.has-image { grid-template-columns:minmax(150px,24%) minmax(0,1fr); gap:16px; }
+  .fu-monster-sheet .fu-sheet-image { height:210px; }
+  .fu-sheet-title-row h2 { font-size:clamp(22px,3vw,30px); }
+  .fu-primary-stat-ribbon { grid-template-columns:repeat(5,minmax(0,1fr)); }
+  .fu-primary-stat:nth-child(n+6) { border-top:1px solid var(--fu-line); }
+  .fu-monster-sheet.is-preview .fu-affinity-cell > button { min-height:40px; }
+}
+@media (min-width:600px) and (max-width:799px) {
+  .fu-sheet-identity.has-image { grid-template-columns:minmax(130px,22%) minmax(0,1fr); gap:12px; }
+  .fu-monster-sheet .fu-sheet-image { width:min(100%,160px); height:198px; }
+  .fu-sheet-title-row { flex-direction:column; gap:0; }
+  .fu-sheet-title-row h2 { padding:7px 9px; font-size:21px; }
+  .fu-sheet-title-row > p { align-self:stretch; padding:5px 9px; border-top:1px solid #ffffff80; border-left:0; text-align:left; white-space:normal; }
+  .fu-primary-stat-ribbon { grid-template-columns:repeat(5,minmax(0,1fr)); }
+  .fu-primary-stat { min-height:50px; }
+  .fu-editor-section > fieldset { grid-template-columns:minmax(0,1fr); }
+  .fu-editor-section > fieldset > div { grid-template-columns:minmax(0,1fr); }
+  .fu-editor-advanced > fieldset { grid-template-columns:minmax(0,1fr); }
+}
+@media (max-width:599px) {
+  .fu-monster-sheet > :not(.monster-sheet-header):not(.image-viewer-backdrop) { width:calc(100% - 24px); }
+  .fu-sheet-identity.has-image { grid-template-columns:minmax(0,1fr); gap:8px; padding-top:14px; }
+  .fu-monster-sheet .fu-sheet-image { width:min(100%,180px); height:220px; justify-self:start; }
+  .fu-sheet-title-row { flex-direction:column; gap:0; }
+  .fu-sheet-title-row h2 { padding:7px 9px; font-size:20px; }
+  .fu-sheet-title-row > p { align-self:stretch; padding:5px 9px; border-top:1px solid #ffffff80; border-left:0; text-align:left; white-space:normal; }
+  .fu-sheet-description { font-size:14px; }
+  .fu-primary-stat-ribbon, .fu-monster-sheet.is-preview > dl.fu-primary-stat-ribbon { grid-template-columns:repeat(4,minmax(0,1fr)); }
+  .fu-primary-stat { min-height:48px; padding:6px 2px; }
+  .fu-primary-stat dt { font-size:9px; }
+  .fu-primary-stat dd { font-size:15px; }
+  .fu-affinity-strip, .fu-monster-sheet.is-preview .fu-affinity-strip { grid-template-columns:repeat(3,minmax(0,1fr)); }
+  .fu-affinity-cell > button, .fu-monster-sheet.is-preview .fu-affinity-cell > button { min-height:44px; }
+  .fu-editor-layout { grid-template-columns:minmax(0,1fr); }
+  .fu-editor-main, .fu-editor-section, .fu-editor-section > fieldset { min-width:0; }
+  .fu-editor-section > fieldset { grid-template-columns:minmax(0,1fr); padding:12px; }
+  .fu-editor-section > fieldset > div { grid-template-columns:minmax(0,1fr); padding:10px; }
+  .fu-editor-header { align-items:stretch; flex-direction:column; gap:10px; padding:12px; }
+  .fu-editor-header-actions { width:100%; }
+  .fu-editor-header-actions > button { flex:1; min-height:44px; }
+  .fu-preview-toggle { min-height:44px; }
+  .fu-die-control span { min-width:44px; min-height:44px; }
+  .fu-editor-advanced > fieldset { grid-template-columns:minmax(0,1fr); }
+}
+.fu-monster-form summary:focus-visible, .fu-monster-sheet summary:focus-visible,
+.fu-monster-form input[type="file"]:focus-visible { outline:3px solid var(--fu-focus); outline-offset:2px; }

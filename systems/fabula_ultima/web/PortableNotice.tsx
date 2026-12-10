@@ -132,6 +132,10 @@ export function FabulaUltimaViewer(props: SystemViewerProps<Monster> & { preview
     closeImageButton.current?.focus();
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') setImageOpen(false);
+      if (event.key === 'Tab') {
+        event.preventDefault();
+        closeImageButton.current?.focus();
+      }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => {

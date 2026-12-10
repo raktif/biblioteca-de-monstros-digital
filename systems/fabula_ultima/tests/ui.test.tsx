@@ -8,6 +8,23 @@ import type { FabulaUltimaMonsterDomainV1 } from '../web/generated/monster-v1';
 
 const monster = structuredClone(fixture) as FabulaUltimaMonsterDomainV1;
 const editorProps = (onSave = vi.fn()) => ({ initial: monster, initialImage: null, saving: false, serverError: '', onCancel: vi.fn(), onSave });
+const resolveGridColumns = (css: string, selector: string, viewportWidth: number) => {
+  for (const media of css.matchAll(/@media\s*\(min-width:\s*(\d+)px\)\s+and\s+\(max-width:\s*(\d+)px\)\s*\{([\s\S]*?)\n\}/g)) {
+    if (viewportWidth < Number(media[1]) || viewportWidth > Number(media[2])) continue;
+    const rule = media[3]!.match(new RegExp(`${selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*\\{([^}]+)\\}`));
+    const value = rule?.[1]?.match(/grid-template-columns\s*:\s*([^;]+);/)?.[1]?.trim();
+    if (value) return value;
+  }
+  return undefined;
+};
+const contrastRatio = (foreground: string, background: string) => {
+  const luminance = (hex: string) => {
+    const channels = hex.match(/[\da-f]{2}/gi)!.map((channel) => parseInt(channel, 16) / 255).map((channel) => channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2);
+    return 0.2126 * channels[0]! + 0.7152 * channels[1]! + 0.0722 * channels[2]!;
+  };
+  const values = [luminance(foreground), luminance(background)].sort((a, b) => b - a);
+  return (values[0]! + 0.05) / (values[1]! + 0.05);
+};
 afterEach(cleanup);
 
 describe('Fábula Última FU-3 sheet interactions', () => {
@@ -79,6 +96,28 @@ describe('Fábula Última FU-3 sheet interactions', () => {
     expect(styles).toContain('min-height:40px; padding:9px 10px; border:1px solid var(--fu-line)');
     expect(styles).toContain('font-size:14px; font-family:inherit');
     expect(styles).toContain('> label > select:focus-visible');
+  });
+
+  it('defines responsive breakpoints, minimum touch targets and reduced-motion focus support', () => {
+    const styles = readFileSync('systems/fabula_ultima/web/styles/fabula-ultima.css', 'utf8');
+    expect(styles).toContain('@media (min-width:800px) and (max-width:1199px)');
+    expect(styles).toContain('@media (min-width:600px) and (max-width:799px)');
+    expect(styles).toContain('@media (max-width:599px)');
+    expect(styles).toContain('min-height:44px');
+    expect(styles).toContain('@media(prefers-reduced-motion:reduce)');
+    expect(styles).toContain('summary:focus-visible');
+    expect(styles).toContain('input[type="file"]:focus-visible');
+    expect(styles).toContain('var(--fu-focus)');
+  });
+
+  it('resolves the editor to one column at 720px and keeps white MP text at AA contrast', () => {
+    const styles = readFileSync('systems/fabula_ultima/web/styles/fabula-ultima.css', 'utf8');
+    const computedColumns = resolveGridColumns(styles, '.fu-editor-section > fieldset', 720);
+    expect(computedColumns).toBe('minmax(0,1fr)');
+
+    const mp = styles.match(/--fu-mp:\s*(#[\da-f]{6})/i)?.[1];
+    expect(mp).toBeTruthy();
+    expect(contrastRatio('#ffffff', mp!)).toBeGreaterThanOrEqual(4.5);
   });
 
   it('preserves champion equivalent while switching rank and back', () => {

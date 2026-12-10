@@ -53,6 +53,8 @@ describe('Fábula Última Viewer P0.1 presentation', () => {
     fireEvent.click(thumbnail);
     expect(screen.getByRole('dialog', { name: `Imagem de ${monster.name}` })).toBeTruthy();
     expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Fechar imagem' }));
+    fireEvent.keyDown(window, { key: 'Tab' });
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Fechar imagem' }));
     expect(document.querySelector('.image-viewer img')?.getAttribute('alt')).toBe(`Imagem ampliada de ${monster.name}`);
     fireEvent.keyDown(window, { key: 'Escape' });
     expect(screen.queryByRole('dialog', { name: `Imagem de ${monster.name}` })).toBeNull();
