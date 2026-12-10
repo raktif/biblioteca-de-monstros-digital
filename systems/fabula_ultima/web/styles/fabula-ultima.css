@@ -31,6 +31,8 @@
 .fu-monster-form > fieldset { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,210px),1fr)); align-items: start; gap: 14px; min-width: 0; margin: 0; padding: 18px; border: 1px solid var(--fu-line); border-top: 3px solid var(--fu-green); border-radius: 4px; background: var(--fu-editor-surface); }
 .fu-monster-form > fieldset > legend, .fu-editor-section > fieldset > legend { padding: 0 8px; color: var(--fu-green); font-family: Georgia,serif; font-size: 16px; font-weight: 700; }
 .fu-monster-form > fieldset > label, .fu-editor-section > fieldset > label { display: grid; min-width: 0; align-content: start; gap: 6px; color: var(--fu-muted); font-size: 12px; font-weight: 700; line-height: 1.4; }
+.fu-editor-basics .fu-image-upload-field { grid-column: 1 / -1; min-width: 0; }
+.fu-editor-basics .fu-image-upload-field input[type="file"] { box-sizing: border-box; display: block; width: 100%; max-width: 100%; min-width: 0; }
 .fu-monster-form > fieldset > label > input:not([type=file]), .fu-monster-form > fieldset > label > select, .fu-monster-form > fieldset > label > textarea, .fu-editor-section > fieldset > label > input:not([type=file]), .fu-editor-section > fieldset > label > select, .fu-editor-section > fieldset > label > textarea { width: 100%; min-width: 0; min-height: 40px; padding: 9px 10px; border: 1px solid var(--fu-line); border-radius: 4px; color: var(--fu-ink); background: var(--fu-surface); font-size: 14px; font-family: inherit; }
 .fu-monster-form > fieldset > label > input:focus-visible, .fu-monster-form > fieldset > label > select:focus-visible, .fu-monster-form > fieldset > label > textarea:focus-visible, .fu-editor-section > fieldset > label > input:focus-visible, .fu-editor-section > fieldset > label > select:focus-visible, .fu-editor-section > fieldset > label > textarea:focus-visible, .fu-monster-form button:focus-visible, .fu-monster-sheet button:focus-visible { outline: 3px solid var(--fu-focus); outline-offset: 2px; }
 .fu-monster-form > fieldset > label > textarea { min-height: 92px; resize: vertical; }
@@ -214,7 +216,7 @@
   .fu-sheet-identity.has-image { grid-template-columns:minmax(150px,24%) minmax(0,1fr); gap:16px; }
   .fu-monster-sheet .fu-sheet-image { height:210px; }
   .fu-sheet-title-row h2 { font-size:clamp(22px,3vw,30px); }
-  .fu-primary-stat-ribbon { grid-template-columns:repeat(5,minmax(0,1fr)); }
+  .fu-monster-sheet > dl.fu-primary-stat-ribbon { grid-template-columns:repeat(5,minmax(0,1fr)); }
   .fu-primary-stat:nth-child(n+6) { border-top:1px solid var(--fu-line); }
   .fu-monster-sheet.is-preview .fu-affinity-cell > button { min-height:40px; }
 }
@@ -224,7 +226,7 @@
   .fu-sheet-title-row { flex-direction:column; gap:0; }
   .fu-sheet-title-row h2 { padding:7px 9px; font-size:21px; }
   .fu-sheet-title-row > p { align-self:stretch; padding:5px 9px; border-top:1px solid #ffffff80; border-left:0; text-align:left; white-space:normal; }
-  .fu-primary-stat-ribbon { grid-template-columns:repeat(5,minmax(0,1fr)); }
+  .fu-monster-sheet > dl.fu-primary-stat-ribbon { grid-template-columns:repeat(5,minmax(0,1fr)); }
   .fu-primary-stat { min-height:50px; }
   .fu-editor-section > fieldset { grid-template-columns:minmax(0,1fr); }
   .fu-editor-section > fieldset > div { grid-template-columns:minmax(0,1fr); }
@@ -238,7 +240,7 @@
   .fu-sheet-title-row h2 { padding:7px 9px; font-size:20px; }
   .fu-sheet-title-row > p { align-self:stretch; padding:5px 9px; border-top:1px solid #ffffff80; border-left:0; text-align:left; white-space:normal; }
   .fu-sheet-description { font-size:14px; }
-  .fu-primary-stat-ribbon, .fu-monster-sheet.is-preview > dl.fu-primary-stat-ribbon { grid-template-columns:repeat(4,minmax(0,1fr)); }
+  .fu-monster-sheet > dl.fu-primary-stat-ribbon, .fu-monster-sheet.is-preview > dl.fu-primary-stat-ribbon { grid-template-columns:repeat(4,minmax(0,1fr)); }
   .fu-primary-stat { min-height:48px; padding:6px 2px; }
   .fu-primary-stat dt { font-size:9px; }
   .fu-primary-stat dd { font-size:15px; }
