@@ -7,9 +7,10 @@ export const systemDescriptor: SystemDescriptor = {
   moduleVersion: "0.1.0",
   monster: {
     schemaKey: "fabula_ultima.monster",
-    currentSchemaVersion: 1,
+    currentSchemaVersion: 2,
     supportedSchemaVersions: [
-      1
+      1,
+      2
     ]
   },
   portable: {
@@ -19,7 +20,8 @@ export const systemDescriptor: SystemDescriptor = {
     writeFormatVersion: 2,
     contracts: {
       "2": {
-        "1": "contracts/portable/v2/monster-data-v1.schema.json"
+        "1": "contracts/portable/v2/monster-data-v1.schema.json",
+        "2": "contracts/portable/v2/monster-data-v2.schema.json"
       }
     }
   }

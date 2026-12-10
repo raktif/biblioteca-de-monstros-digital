@@ -18,7 +18,7 @@ const sectionOrNull = <T,>(items: T[]): T[] | null => items.length ? items : nul
 export type FabulaUltimaViewModel = ReturnType<typeof buildFabulaUltimaViewModel>;
 
 /** Maps schema v1 into display-ready, explicitly non-inferential game and technical data. */
-export function buildFabulaUltimaViewModel(document: Monster) {
+export function buildFabulaUltimaViewModel(document: Monster, structuredPowers?: readonly { budgetCost: number }[]) {
   const calculation = calculateFabulaUltima({
     species: document.species, level: document.level, rank: document.rank, villain: document.villain,
     attributes: document.attributes, affinities: document.affinities, equipment: document.equipment,
@@ -117,10 +117,10 @@ export function buildFabulaUltimaViewModel(document: Monster) {
     powerBudget: {
       available: calculation.powerBudget.total,
       availableBreakdown: calculation.powerBudget,
-      used: null,
-      usedStatus: 'not-verified' as const,
-      remaining: null,
-      remainingStatus: 'review-required' as const,
+      used: structuredPowers === undefined ? null : structuredPowers.reduce((sum, power) => sum + power.budgetCost, 0),
+      usedStatus: structuredPowers === undefined ? 'not-verified' as const : 'verified' as const,
+      remaining: structuredPowers === undefined || calculation.powerBudget.total === null ? null : calculation.powerBudget.total - structuredPowers.reduce((sum, power) => sum + power.budgetCost, 0),
+      remainingStatus: structuredPowers === undefined || calculation.powerBudget.total === null ? 'review-required' as const : 'calculated' as const,
     },
   };
 }

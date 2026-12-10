@@ -115,9 +115,13 @@ export async function discoverSystems(systemsRoot = defaultSystemsRoot) {
     const manifest = validateDescriptor(raw, code);
     await requireFile(allowedRoot, systemRoot, 'web/index.ts', 'web/index.ts', code);
     await requireFile(allowedRoot, systemRoot, 'native/mod.rs', 'native/mod.rs', code);
-    const fixturePath = await requireFile(allowedRoot, systemRoot, manifest.fixtures.validMonster, 'fixtures.validMonster', code);
-    let fixture;
-    try { fixture = JSON.parse(await readFile(fixturePath, 'utf8')); } catch { fail(`${code}: fixture JSON parse failed.`); }
+    const fixtureByVersion = new Map();
+    for (const version of manifest.monster.supportedSchemaVersions) {
+      const fixtureRelativePath = manifest.fixtures.bySchemaVersion?.[String(version)] ?? manifest.fixtures.validMonster;
+      const fixturePath = await requireFile(allowedRoot, systemRoot, fixtureRelativePath, `fixtures.bySchemaVersion.${version}`, code);
+      try { fixtureByVersion.set(version, JSON.parse(await readFile(fixturePath, 'utf8'))); }
+      catch { fail(`${code}: fixture JSON parse failed for schema ${version}.`); }
+    }
     const schemas = [];
     const ajv = new Ajv2020({ allErrors: true, strict: false });
     try {
@@ -156,6 +160,7 @@ export async function discoverSystems(systemsRoot = defaultSystemsRoot) {
       }
     }
     for (const { version, schema } of schemas) {
+      const fixture = fixtureByVersion.get(version);
       let validate;
       try { validate = ajv.compile(schema); } catch (error) { fail(`${code}: schema ${version} inválido (${error.message}).`); }
       if (!validate(fixture)) fail(`${code}: fixture inválida para schema ${version}: ${ajv.errorsText(validate.errors)}`);

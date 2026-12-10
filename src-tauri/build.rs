@@ -273,19 +273,17 @@ fn load_systems(project_root: &Path) -> Vec<System> {
         let fixtures = manifest
             .get("fixtures")
             .expect("fixtures declaration required");
-        let fixture_path = resolve_declared_file(
-            project_root,
-            &directory,
-            fixtures
-                .get("validMonster")
-                .expect("fixtures.validMonster required"),
-            "valid monster fixture",
-        );
-        println!("cargo:rerun-if-changed={}", fixture_path.display());
-        let fixture_text = fs::read_to_string(&fixture_path).expect("fixture must be readable");
-        let fixture: Value =
-            serde_json::from_str(&fixture_text).expect("fixture must be valid JSON");
-        for (_, schema_path) in &schemas {
+        for (version, schema_path) in &schemas {
+            let version_key = version.to_string();
+            let fixture_declaration = fixtures
+                .get("bySchemaVersion")
+                .and_then(|mapping| mapping.get(&version_key))
+                .or_else(|| fixtures.get("validMonster"))
+                .expect("fixtures.validMonster or fixtures.bySchemaVersion required");
+            let fixture_path = resolve_declared_file(project_root, &directory, fixture_declaration, "valid monster fixture");
+            println!("cargo:rerun-if-changed={}", fixture_path.display());
+            let fixture_text = fs::read_to_string(&fixture_path).expect("fixture must be readable");
+            let fixture: Value = serde_json::from_str(&fixture_text).expect("fixture must be valid JSON");
             let schema_text = fs::read_to_string(schema_path).expect("schema must be readable");
             let schema: Value =
                 serde_json::from_str(&schema_text).expect("schema must be valid JSON");

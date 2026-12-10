@@ -19,11 +19,23 @@ impl MonsterSystemModule for FabulaUltimaModule {
 
     fn validate_semantics(&self, _document: &Value) -> AppResult<()> { Ok(()) }
 
-    fn migrate_document(&self, document: Value, from_version: u32) -> AppResult<Value> {
-        if from_version == self.descriptor().current_schema_version { Ok(document) }
-        else { Err(AppError::new("SYSTEM_SCHEMA_UNSUPPORTED", "Esta versão do schema Fábula Última não é suportada.")) }
+    fn migrate_document(&self, mut document: Value, from_version: u32) -> AppResult<Value> {
+        if from_version == 2 { return Ok(document); }
+        if from_version != 1 { return Err(AppError::new("SYSTEM_SCHEMA_UNSUPPORTED", "Schema version unsupported.")); }
+        let object = document.as_object_mut().ok_or_else(|| AppError::new("MONSTER_SCHEMA_INVALID", "Invalid monster document."))?;
+        let legacy_traits = object.remove("traits").unwrap_or_else(|| Value::Array(vec![]));
+        object.insert("schemaVersion".into(), Value::from(2));
+        object.insert("traits".into(), Value::Array(vec![]));
+        object.insert("legacyTraits".into(), legacy_traits);
+        object.insert("powers".into(), Value::Array(vec![]));
+        for attack in object.get_mut("attacks").and_then(Value::as_array_mut).into_iter().flatten() {
+            if let Some(item) = attack.as_object_mut() { for key in ["testAttributes", "modifier", "target", "damageFormula", "effect"] { item.insert(key.into(), Value::Null); } }
+        }
+        for spell in object.get_mut("spells").and_then(Value::as_array_mut).into_iter().flatten() {
+            if let Some(item) = spell.as_object_mut() { for key in ["testAttribute", "target", "duration", "damageType", "effect"] { item.insert(key.into(), Value::Null); } }
+        }
+        Ok(document)
     }
-
     fn project(&self, document: &Value) -> AppResult<MonsterProjection> {
         let name = document.get("name").and_then(Value::as_str).unwrap_or_default();
         let level = document.get("level").and_then(Value::as_u64).unwrap_or_default();
@@ -31,9 +43,16 @@ impl MonsterSystemModule for FabulaUltimaModule {
         let rank = document.pointer("/rank/kind").and_then(Value::as_str).unwrap_or_default();
         let mut search_text = vec![name.to_owned()];
         let traits = document.get("traits").and_then(Value::as_array).cloned().unwrap_or_default();
-        for entry in traits {
+        let legacy_traits = document.get("legacyTraits").and_then(Value::as_array).cloned().unwrap_or_default();
+        for entry in traits.into_iter().chain(legacy_traits) {
             if let Some(value) = entry.get("name").and_then(Value::as_str) { search_text.push(value.to_owned()); }
             if let Some(value) = entry.get("text").and_then(Value::as_str) { search_text.push(value.to_owned()); }
+        }
+        if let Some(powers) = document.get("powers").and_then(Value::as_array) {
+            for power in powers {
+                if let Some(value) = power.get("name").and_then(Value::as_str) { search_text.push(value.to_owned()); }
+                if let Some(value) = power.get("text").and_then(Value::as_str) { search_text.push(value.to_owned()); }
+            }
         }
         let mut facets = vec![
             crate::systems::MonsterFacet { key: "species".into(), value: species.into() },

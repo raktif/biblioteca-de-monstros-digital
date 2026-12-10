@@ -8,6 +8,8 @@ import equipmentCatalog from '../catalogs/v1/equipment.json';
 import { buildFabulaUltimaViewModel } from './view-model';
 
 type Monster = FabulaUltimaMonsterDomainV1;
+type EditorProps = SystemEditorProps<Monster> & { structuredPowerUsed?: number; structuredPowerAvailable?: number | null; structuredPowers?: readonly { budgetCost: number }[] };
+type ViewerProps = SystemViewerProps<Monster> & { previewMode?: boolean; structuredPowers?: readonly { budgetCost: number }[] };
 const labels = { might: 'Vigor', dexterity: 'Destreza', insight: 'Astúcia', will: 'Vontade', physical: 'Físico', air: 'Ar', bolt: 'Raio', dark: 'Trevas', earth: 'Terra', fire: 'Fogo', ice: 'Gelo', light: 'Luz', poison: 'Veneno' } as const;
 const statLabels: Record<string, string> = { hp: 'Pontos de Vida máximos', crisis: 'Ponto de Crise', mp: 'Pontos de Mana máximos', initiative: 'Iniciativa', defense: 'Defesa', magicDefense: 'Defesa Mágica', precision: 'Precisão', magic: 'Magia', damageBonus: 'Bônus de dano', turnsPerRound: 'Turnos por rodada' };
 const catalogEntry = (code: string | null | undefined) => equipmentCatalog.items.find((item) => item.code === code);
@@ -40,7 +42,7 @@ function EditorSection({ title, className = '', children }: { title: string; cla
   return <details open className={`fu-editor-section ${className}`}><summary><span role="heading" aria-level={3}>{title}</span><span aria-hidden="true">⌄</span></summary>{children}</details>;
 }
 
-export function FabulaUltimaEditor(props: SystemEditorProps<Monster>) {
+export function FabulaUltimaEditor(props: EditorProps) {
   const initial = props.initial;
   const [draft, setDraft] = useState<Monster>(() => structuredClone(initial!));
   const [progressionJustification, setProgressionJustification] = useState('');
@@ -194,17 +196,17 @@ export function FabulaUltimaEditor(props: SystemEditorProps<Monster>) {
     </div>
     <aside id="fu-editor-preview" className={`fu-editor-preview${previewOpen ? ' is-open' : ''}`} aria-label="Prévia e orçamento da ficha">
       <section className="fu-editor-section fu-preview-sheet-section"><h3>Prévia da ficha</h3><FabulaUltimaViewer previewMode record={{ document: draft, imageDataUrl }} titleAccessory={null} onClose={() => undefined} onEdit={() => undefined} onArchive={() => undefined} onTrash={() => undefined} onExport={() => undefined} /></section>
-      <section className="fu-editor-section fu-power-budget" aria-labelledby="fu-power-budget-title"><h3 id="fu-power-budget-title">Orçamento de poderes</h3><div className="fu-power-budget-values"><p><span>Poderes disponíveis</span><strong>{calculation.powerBudget.total ?? 'A revisar'}</strong></p><p><span>Poderes utilizados</span><strong>Não verificado</strong></p><p><span>Poderes restantes</span><strong>A revisar</strong></p></div><details><summary>Composição dos disponíveis</summary><ul><li>Espécie: {calculation.powerBudget.base}</li><li>Nível: {calculation.powerBudget.level}</li><li>Vulnerabilidades: {calculation.powerBudget.vulnerability}</li><li>Patente: {calculation.powerBudget.rank ?? 'A revisar'}</li></ul></details><p className="fu-budget-explanation">O schema atual não separa Traços típicos de poderes adquiridos. A contagem de poderes utilizados não pode ser confirmada.</p></section>
+      <section className="fu-editor-section fu-power-budget" aria-labelledby="fu-power-budget-title"><h3 id="fu-power-budget-title">Orçamento de poderes</h3><div className="fu-power-budget-values"><p><span>Poderes disponíveis</span><strong>{props.structuredPowerAvailable ?? calculation.powerBudget.total ?? 'A revisar'}</strong></p><p><span>Poderes utilizados</span><strong>{props.structuredPowerUsed ?? 'Não verificado'}</strong></p><p><span>Poderes restantes</span><strong>{props.structuredPowerUsed === undefined || (props.structuredPowerAvailable ?? calculation.powerBudget.total) === null ? 'A revisar' : (props.structuredPowerAvailable ?? calculation.powerBudget.total)! - props.structuredPowerUsed}</strong></p></div><details><summary>Composição dos disponíveis</summary><ul><li>Espécie: {calculation.powerBudget.base}</li><li>Nível: {calculation.powerBudget.level}</li><li>Vulnerabilidades: {calculation.powerBudget.vulnerability}</li><li>Patente: {calculation.powerBudget.rank ?? 'A revisar'}</li></ul></details><p className="fu-budget-explanation">{props.structuredPowerUsed === undefined ? 'Registros legados não permitem verificar o uso de poderes.' : 'Uso calculado somente com os custos explicitamente estruturados em Poderes adquiridos.'}</p></section>
     </aside>
     </div>
     {pendingRemoval && <div className="fu-confirm-backdrop"><section role="alertdialog" aria-modal="true" aria-labelledby="fu-remove-title" aria-describedby="fu-remove-description" className="fu-confirm-dialog"><h2 id="fu-remove-title">Remover {pendingRemoval.label}?</h2><p id="fu-remove-description">Este item contém dados preenchidos. Confirme para removê-lo do rascunho.</p><div className="form-actions"><button type="button" className="secondary-button" onClick={() => setPendingRemoval(null)}>Cancelar remoção</button><button type="button" className="danger-button" onClick={confirmRemove}>Confirmar remoção</button></div></section></div>}
   </form>;
 }
 
-export function FabulaUltimaViewer(props: SystemViewerProps<Monster> & { previewMode?: boolean }) {
+export function FabulaUltimaViewer(props: ViewerProps) {
   const { document } = props.record;
   const [imageOpen, setImageOpen] = useState(false);
-  const viewModel = buildFabulaUltimaViewModel(document);
+  const viewModel = buildFabulaUltimaViewModel(document, props.structuredPowers);
   const calculation = calculateFabulaUltima(document);
   const portraitButton = useRef<HTMLButtonElement>(null);
   const closeImageButton = useRef<HTMLButtonElement>(null);
@@ -264,7 +266,7 @@ export function FabulaUltimaViewer(props: SystemViewerProps<Monster> & { preview
     {!props.previewMode && <details className="fu-technical-details"><summary>Dados técnicos e composição dos cálculos</summary>
       <ul>{calculation.contributions.map((item, index) => <li key={`${item.stat}-${index}`}>{statLabels[item.stat] ?? item.stat}: {item.origin.detail} ({item.value}) — {item.origin.path}</li>)}</ul>
       {calculation.notices.length > 0 && <><h4>Avisos dos cálculos</h4><ul>{calculation.notices.map((notice, index) => <li key={`${notice.code}-${index}`}>{notice.message}</li>)}</ul></>}
-      <p>Poderes disponíveis: {viewModel.powerBudget.available ?? 'A revisar'} · utilizados: não verificado · restantes: a revisar.</p>
+      <p>Poderes disponíveis: {viewModel.powerBudget.available ?? 'A revisar'} · utilizados: {viewModel.powerBudget.used ?? 'não verificado'} · restantes: {viewModel.powerBudget.remaining ?? 'a revisar'}.</p>
       {viewModel.technical.equipment.length > 0 && <><h4>Referências técnicas de equipamento</h4><ul>{viewModel.technical.equipment.map((item, index) => <li key={`${item.name}-${index}`}>{item.name}: código {item.itemCode ?? 'sem código'}; catálogo {item.catalogReference}{item.nameOverride && item.catalogName ? `; nome personalizado do item-base ${item.catalogName}` : ''}{item.categoryMismatch ? '; incompatibilidade preservada' : ''}</li>)}</ul></>}
       {viewModel.technical.sourceMetadata && <p>Origem: {viewModel.technical.sourceMetadata.sourceFormat}, versão do adaptador {viewModel.technical.sourceMetadata.adapterVersion}{viewModel.technical.sourceLocale ? ` · idioma ${viewModel.technical.sourceLocale}` : ''}</p>}
       {viewModel.technical.unresolvedSourceData.length > 0 && <><h4>Dados externos preservados sem interpretação</h4><ul>{viewModel.technical.unresolvedSourceData.map((item, index) => <li key={`${item.path}-${index}`}><code>{item.path}</code>: <code>{item.rawJson}</code></li>)}</ul></>}

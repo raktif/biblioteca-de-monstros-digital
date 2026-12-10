@@ -1848,6 +1848,11 @@ mod tests {
 
         let mut edited = created.document.clone();
         edited["name"] = serde_json::json!("Registro FU editado");
+        edited["powers"] = serde_json::json!([{
+            "name": "Sentinela Arcana",
+            "text": "Sua guarda reverbera contra o próximo agressor.",
+            "budgetCost": 2
+        }]);
         let updated = super::update_monster(
             &state,
             id.clone(),
@@ -1859,6 +1864,26 @@ mod tests {
         .await
         .unwrap();
         assert_eq!(updated.document["name"], "Registro FU editado");
+        for search in ["Sentinela Arcana", "guarda reverbera"] {
+            let page = super::list_monster_page(
+                &pool,
+                &data_dir.0,
+                &super::MonsterListQuery {
+                    library_id: library_id.to_owned(),
+                    status: "active".into(),
+                    search: search.into(),
+                    facets: Default::default(),
+                    favorite_only: false,
+                    sort_direction: "asc".into(),
+                    page: 0,
+                    page_size: 100,
+                },
+            )
+            .await
+            .unwrap();
+            assert_eq!(page.total, 1, "structured power search failed for {search}");
+            assert_eq!(page.items[0].id, id);
+        }
         let archived = super::set_monster_archived(
             &state,
             id.clone(),

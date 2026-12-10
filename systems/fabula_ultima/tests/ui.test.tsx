@@ -5,6 +5,9 @@ import { readFileSync } from 'node:fs';
 import fixture from '../fixtures/valid-monster.json';
 import { FabulaUltimaEditor, FabulaUltimaViewer } from '../web/PortableNotice';
 import type { FabulaUltimaMonsterDomainV1 } from '../web/generated/monster-v1';
+import currentFixture from '../fixtures/valid-monster-v2.json';
+import type { FabulaUltimaMonsterDomainV2 } from '../web/generated/monster-v2';
+import { systemModule } from '../web';
 
 const monster = structuredClone(fixture) as FabulaUltimaMonsterDomainV1;
 const editorProps = (onSave = vi.fn()) => ({ initial: monster, initialImage: null, saving: false, serverError: '', onCancel: vi.fn(), onSave });
@@ -28,6 +31,23 @@ const contrastRatio = (foreground: string, background: string) => {
 afterEach(cleanup);
 
 describe('Fábula Última FU-3 sheet interactions', () => {
+  it('creates structured powers and edits explicit attack mechanics without parsing free text', () => {
+    const onSave = vi.fn();
+    render(<systemModule.Editor initial={structuredClone(currentFixture) as FabulaUltimaMonsterDomainV2} initialImage={null} saving={false} serverError="" onCancel={vi.fn()} onSave={onSave} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Adicionar poder' }));
+    fireEvent.change(screen.getAllByLabelText('Nome')[1]!, { target: { value: 'Escudo arcano' } });
+    fireEvent.change(screen.getByLabelText('Custo de orçamento'), { target: { value: '2' } });
+    fireEvent.change(screen.getByLabelText('Par de atributos do teste'), { target: { value: 'might, will' } });
+    fireEvent.change(screen.getByLabelText('Fórmula de dano (texto)'), { target: { value: 'RA + 3' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Salvar ficha' }));
+    expect(onSave).toHaveBeenCalledOnce();
+    const saved = onSave.mock.calls[0]![0] as FabulaUltimaMonsterDomainV2;
+    expect(saved.schemaVersion).toBe(2);
+    expect(saved.powers).toEqual([{ name: 'Escudo arcano', text: null, budgetCost: 2 }]);
+    expect(saved.attacks[0]?.testAttributes).toEqual(['might', 'will']);
+    expect(saved.attacks[0]?.damageFormula).toBe('RA + 3');
+    expect(saved.attacks[0]?.text).toBe(currentFixture.attacks[0]?.text);
+  });
   it('edits identity and repeatable powers then submits the changed document', async () => {
     const onSave = vi.fn();
     render(<FabulaUltimaEditor {...editorProps(onSave)} />);
@@ -147,7 +167,7 @@ describe('Fábula Última FU-3 sheet interactions', () => {
     expect(within(preview).getByText('Poderes disponíveis').parentElement?.textContent).toContain('3');
     expect(within(preview).getByText('Poderes utilizados').parentElement?.textContent).toContain('Não verificado');
     expect(within(preview).getByText('Poderes restantes').parentElement?.textContent).toContain('A revisar');
-    expect(within(preview).getByText(/não separa Traços típicos de poderes adquiridos/)).toBeTruthy();
+    expect(within(preview).getByText(/Registros legados não permitem verificar o uso de poderes/)).toBeTruthy();
   });
 
   it('toggles the responsive preview without discarding the draft', () => {
