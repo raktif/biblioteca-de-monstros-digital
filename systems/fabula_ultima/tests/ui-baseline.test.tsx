@@ -33,8 +33,8 @@ describe('Fábula Última Viewer P0.1 presentation', () => {
     expect(stat('PM máximo')).toBe('45');
     expect(stat('DEF efetiva')).toBe('10');
     expect(stat('DEF.M efetiva')).toBe('6');
-    expect(screen.getByText('Fogo: Vulnerável')).toBeTruthy();
-    expect(screen.getByText('Veneno: Imune')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Fogo — Vulnerável' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Veneno — Imune' })).toBeTruthy();
     expect(screen.getByText(/Punho de latão/)).toBeTruthy();
     expect(screen.queryByRole('button', { name: /Ampliar imagem/ })).toBeNull();
     expect(screen.getByText(/Traços registrados:/)).toBeTruthy();
@@ -66,7 +66,7 @@ describe('Fábula Última Viewer P0.1 presentation', () => {
     render(<FabulaUltimaViewer {...viewerProps(document)} />);
 
     expect(screen.getByText('Feitiços')).toBeTruthy();
-    expect(screen.getAllByRole('listitem').some((item) => /Raio ígneo — Custo por alvo: 3 PM/.test(item.textContent ?? ''))).toBe(true);
+    expect(screen.getAllByRole('listitem').some((item) => /Raio ígneo.*Custo por alvo: 3 PM/.test(item.textContent ?? ''))).toBe(true);
     expect(screen.getByText('Descrição')).toBeTruthy();
     expect(screen.getAllByText(/Descrição extensa de referência/).length).toBeGreaterThan(0);
   });
@@ -85,6 +85,49 @@ describe('Fábula Última Viewer P0.1 presentation', () => {
     expect(disclosure?.open).toBe(false);
     fireEvent.click(screen.getByText('Dados externos preservados sem interpretação'));
     expect(within(disclosure as HTMLDetailsElement).getByText('/spells')).toBeTruthy();
+  });
+
+  it('renders nine affinity cells with permanent abbreviations and accessible full labels', () => {
+    render(<FabulaUltimaViewer {...viewerProps()} />);
+    const affinityButtons = screen.getAllByRole('button').filter((button) => /^(Físico|Ar|Raio|Trevas|Terra|Fogo|Gelo|Luz|Veneno) — /.test(button.getAttribute('aria-label') ?? ''));
+    expect(affinityButtons).toHaveLength(9);
+    expect(affinityButtons.map((button) => button.getAttribute('aria-label')?.split(' — ')[0])).toEqual(['Físico', 'Ar', 'Raio', 'Trevas', 'Terra', 'Fogo', 'Gelo', 'Luz', 'Veneno']);
+    expect(affinityButtons.find((button) => button.getAttribute('aria-label') === 'Fogo — Vulnerável')?.textContent).toContain('VU');
+    expect(affinityButtons.find((button) => button.getAttribute('aria-label') === 'Veneno — Imune')?.textContent).toContain('IM');
+    expect(affinityButtons.find((button) => button.getAttribute('aria-label') === 'Ar — Neutro')?.textContent).toContain('·');
+  });
+
+  it('orders populated game sections and keeps full rule text while hiding empty sections', () => {
+    const document = structuredClone(monster);
+    document.attacks[0]!.text = 'Efeito integral sem fórmula inferida.';
+    document.spells = [{ name: 'Brado de Guerra', cost: { kind: 'fixed', value: 10 }, text: 'O efeito integral continua legível.' }];
+    document.actions = [{ name: 'Alvo na mira', text: 'Ação descrita pela fonte.' }];
+    document.phases = [{ name: 'Fase única', trigger: null, changes: null, text: 'Regra da fase preservada.' }];
+    render(<FabulaUltimaViewer {...viewerProps(document)} />);
+
+    const sectionHeadings = screen.getAllByRole('heading', { level: 3 }).map((heading) => heading.textContent);
+    expect(sectionHeadings).toEqual(['Afinidades', 'Ataques básicos', 'Feitiços', 'Outras ações', 'Traços e poderes registrados', 'Equipamento', 'Notas de uso', 'Fases e regras']);
+    expect(screen.getByText('Efeito integral sem fórmula inferida.')).toBeTruthy();
+    expect(screen.getByText('O efeito integral continua legível.')).toBeTruthy();
+    expect(screen.getByText('Ação descrita pela fonte.')).toBeTruthy();
+    expect(screen.getByText('Regra da fase preservada.')).toBeTruthy();
+    expect(screen.queryByRole('heading', { name: 'Descrição' })).toBeNull();
+    expect(screen.queryByRole('heading', { name: 'Imunidades condicionais' })).toBeNull();
+  });
+
+  it('keeps equipment play details visible and catalog diagnostics inside collapsed technical data', () => {
+    const document = structuredClone(monster);
+    document.equipment[0] = { ...document.equipment[0]!, itemCode: 'missing.catalog.item', name: 'Armadura preservada', notes: 'Bônus de defesa registrado.' };
+    render(<FabulaUltimaViewer {...viewerProps(document)} />);
+
+    const equipment = screen.getByRole('heading', { name: 'Equipamento' }).parentElement;
+    expect(equipment?.textContent).toContain('Armadura preservada');
+    expect(equipment?.textContent).toContain('Bônus de defesa registrado.');
+    expect(equipment?.textContent).not.toContain('missing.catalog.item');
+    const technical = screen.getByText('Dados técnicos e composição dos cálculos').closest('details') as HTMLDetailsElement;
+    expect(technical.open).toBe(false);
+    fireEvent.click(screen.getByText('Dados técnicos e composição dos cálculos'));
+    expect(within(technical).getByText(/missing.catalog.item/)).toBeTruthy();
   });
 
   it('records current Editor draft submission and repeatable attack controls', () => {

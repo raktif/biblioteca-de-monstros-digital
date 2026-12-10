@@ -33,6 +33,8 @@ export function buildFabulaUltimaViewModel(document: Monster) {
     technical: {
       itemCode: item.itemCode ?? null,
       catalogReference: !item.itemCode ? 'none' as const : equipmentCatalog.items.some((entry) => entry.code === item.itemCode) ? 'known' as const : 'unknown' as const,
+      catalogName: equipmentCatalog.items.find((entry) => entry.code === item.itemCode)?.name ?? null,
+      nameOverride: Boolean(equipmentCatalog.items.find((entry) => entry.code === item.itemCode) && item.name.trim() !== equipmentCatalog.items.find((entry) => entry.code === item.itemCode)?.name),
       categoryMismatch: item.kind !== 'weapon' && (item.category != null || item.hands != null)
         || Boolean(item.itemCode && equipmentCatalog.items.some((entry) => entry.code === item.itemCode && entry.kind !== item.kind)),
     },
@@ -82,7 +84,7 @@ export function buildFabulaUltimaViewModel(document: Monster) {
         condition: attack.condition ? conditionLabel(attack.condition) : null, text: attack.text,
       }))),
       spells: sectionOrNull(document.spells.map((spell) => ({
-        name: spell.name, cost: `${spellCostKindLabel(spell.cost.kind)}: ${spell.cost.value ?? 'detalhes na descrição'}`,
+        name: spell.name, cost: `${spellCostKindLabel(spell.cost.kind)}: ${spell.cost.value === null ? 'detalhes na descrição' : typeof spell.cost.value === 'number' && spell.cost.kind !== 'special' ? `${spell.cost.value} PM` : spell.cost.value}`,
         text: spell.text,
       }))),
       actions: sectionOrNull((document.actions ?? []).map((action) => ({ name: action.name, text: action.text }))),
@@ -100,7 +102,7 @@ export function buildFabulaUltimaViewModel(document: Monster) {
       calculations: calculation.contributions,
       notices: calculation.notices,
       equipment: equipment.filter((item) => item.technical.itemCode || item.technical.categoryMismatch).map((item) => ({
-        name: item.name, itemCode: item.technical.itemCode, catalogReference: item.technical.catalogReference, categoryMismatch: item.technical.categoryMismatch,
+        name: item.name, itemCode: item.technical.itemCode, catalogReference: item.technical.catalogReference, catalogName: item.technical.catalogName, nameOverride: item.technical.nameOverride, categoryMismatch: item.technical.categoryMismatch,
       })),
       source: document.sources,
       sourceLocale: document.sourceLocale ?? null,

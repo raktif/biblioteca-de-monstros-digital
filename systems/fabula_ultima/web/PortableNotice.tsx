@@ -2,14 +2,13 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import type { SystemEditorProps, SystemViewerProps } from '../../../src/core/systems/system-module';
 import type { FabulaUltimaMonsterDomainV1 } from './generated/monster-v1';
 import { calculateFabulaUltima } from './calculations';
-import { affinityStates, attributeDice, attackRanges, conditions, damageTypes, equipmentKindLabel, equipmentKinds, handCountLabel, handCounts, ranks, species, spellCostKindLabel, spellCostKinds, targetDefenses, weaponCategories, weaponCategoryLabel, villains } from './vocabularies';
+import { affinityStates, attributeDice, attackRanges, conditions, damageTypes, equipmentKindLabel, equipmentKinds, handCountLabel, handCounts, ranks, species, spellCostKinds, targetDefenses, weaponCategories, weaponCategoryLabel, villains } from './vocabularies';
 import { validateFabulaUltima } from './validation';
 import equipmentCatalog from '../catalogs/v1/equipment.json';
 import { buildFabulaUltimaViewModel } from './view-model';
 
 type Monster = FabulaUltimaMonsterDomainV1;
 const labels = { might: 'Vigor', dexterity: 'Destreza', insight: 'Astúcia', will: 'Vontade', physical: 'Físico', air: 'Ar', bolt: 'Raio', dark: 'Trevas', earth: 'Terra', fire: 'Fogo', ice: 'Gelo', light: 'Luz', poison: 'Veneno' } as const;
-const affinityLabel = (value: string) => affinityStates.find(([code]) => code === value)?.[1] ?? value;
 const statLabels: Record<string, string> = { hp: 'Pontos de Vida máximos', crisis: 'Ponto de Crise', mp: 'Pontos de Mana máximos', initiative: 'Iniciativa', defense: 'Defesa', magicDefense: 'Defesa Mágica', precision: 'Precisão', magic: 'Magia', damageBonus: 'Bônus de dano', turnsPerRound: 'Turnos por rodada' };
 const catalogEntry = (code: string | null | undefined) => equipmentCatalog.items.find((item) => item.code === code);
 const catalogItemLabel = (code: string | null | undefined) => catalogEntry(code)?.name ?? (code ? `Referência de catálogo ${code}` : null);
@@ -128,11 +127,6 @@ export function FabulaUltimaViewer(props: SystemViewerProps<Monster>) {
       portraitButton.current?.focus();
     };
   }, [imageOpen]);
-  const spellCost = (spell: Monster['spells'][number]) => {
-    if (spell.cost.kind === 'special') return `${spellCostKindLabel(spell.cost.kind)}: ${spell.cost.value ?? 'detalhes na descrição'}`;
-    const amount = spell.cost.value === null ? 'não definido' : typeof spell.cost.value === 'number' ? `${spell.cost.value} PM` : spell.cost.value;
-    return `${spellCostKindLabel(spell.cost.kind)}: ${amount}`;
-  };
   return <article className="detail-content fu-monster-sheet" role="dialog" aria-modal="true" aria-label={`Ficha de ${document.name}`}>
     <header className="monster-sheet-header"><button className="back-link" onClick={props.onClose}>← Voltar à biblioteca</button><div className="sheet-actions"><button className="secondary-button" onClick={props.onEdit}>Editar</button><button className="secondary-button" onClick={() => props.onArchive(document.status !== 'archived')}>{document.status === 'archived' ? 'Desarquivar' : 'Arquivar'}</button><button className="danger-button" onClick={props.onTrash}>Remover</button><button className="secondary-button" onClick={props.onExport}>Exportar</button></div></header>
     <div className={props.record.imageDataUrl ? 'fu-sheet-identity has-image' : 'fu-sheet-identity'}>
@@ -148,37 +142,37 @@ export function FabulaUltimaViewer(props: SystemViewerProps<Monster>) {
       <div className="fu-primary-stat"><dt>DEF efetiva</dt><dd>{viewModel.statistics.defense ?? 'A revisar'}</dd></div>
       <div className="fu-primary-stat"><dt>DEF.M efetiva</dt><dd>{viewModel.statistics.magicDefense ?? 'A revisar'}</dd></div>
     </dl>
-    <details className="fu-stat-composition"><summary>Composição dos cálculos</summary><ul>{calculation.contributions.map((item, index) => <li key={`${item.stat}-${index}`}>{statLabels[item.stat] ?? item.stat}: {item.origin.detail} ({item.value})</li>)}</ul></details>
-    <h3>Afinidades</h3><ul>{damageTypes.map(([code, label]) => <li key={code}>{label}: {affinityLabel(document.affinities[code])}</li>)}</ul>
-    {document.equipment.length > 0 && <><h3>Equipamento</h3><ul>{document.equipment.map((item, index) => {
-      const linkedItem = catalogEntry(item.itemCode);
-      const nameIsOverride = Boolean(linkedItem && item.name.trim() !== linkedItem.name);
-      const hasWeaponFieldsOnOtherKind = item.kind !== 'weapon' && (item.category !== null && item.category !== undefined || item.hands !== null && item.hands !== undefined);
-      const catalogKindMismatch = Boolean(linkedItem && linkedItem.kind !== item.kind);
-      return <li key={index}>
-        <strong>{item.name || 'Equipamento sem nome'}</strong>
-        {nameIsOverride && <> — nome personalizado do item-base {linkedItem!.name}</>}
-        {' — '}{equipmentKindLabel(item.kind)}
-        {item.kind === 'weapon' && <>; categoria: {weaponCategoryLabel(item.category)}; empunhadura: {handCountLabel(item.hands)}</>}
-        {hasWeaponFieldsOnOtherKind && <>; propriedades de arma preservadas, mas incompatíveis com esta classe: categoria {weaponCategoryLabel(item.category)}; empunhadura {handCountLabel(item.hands)}</>}
-        {!hasWeaponFieldsOnOtherKind && item.kind !== 'weapon' && '; categoria e empunhadura não se aplicam'}
-        {linkedItem && `; item-base do catálogo: ${linkedItem.name}`}
-        {item.itemCode && !linkedItem && `; referência de catálogo desconhecida: ${item.itemCode}`}
-        {catalogKindMismatch && `; vínculo incompatível: catálogo classifica como ${equipmentKindLabel(linkedItem!.kind)}`}
-        {item.notes && `; ${item.notes}`}
-      </li>;
-    })}</ul></>}
-    {document.attacks.length > 0 && <><h3>Ataques</h3><ul>{document.attacks.map((item, index) => <li key={index}><strong>{item.name || 'Ataque sem nome'}</strong>{item.weaponItemCode && `; arma: ${document.equipment.find((entry) => entry.itemCode === item.weaponItemCode)?.name ?? item.weaponItemCode}`} — {attackRanges.find(([code]) => code === item.range)?.[1] ?? item.range}; alvo: {targetDefenses.find(([code]) => code === item.targetDefense)?.[1] ?? item.targetDefense}; dano: {damageTypes.find(([code]) => code === item.damageType)?.[1] ?? item.damageType}; condição: {conditions.find(([code]) => code === item.condition)?.[1] ?? 'Nenhuma'}. {item.text}</li>)}</ul></>}
-    {document.spells.length > 0 && <><h3>Feitiços</h3><ul>{document.spells.map((item, index) => <li key={index}><strong>{item.name || 'Feitiço sem nome'}</strong> — {spellCost(item)}. {item.text}</li>)}</ul></>}
-    {document.description && <><h3>Descrição</h3><p>{document.description}</p></>}
-    {document.sourceLocale && <p>Idioma da fonte: {document.sourceLocale}</p>}
-    {document.traits.length > 0 && <><h3>Traços e poderes</h3><ul>{document.traits.map((item, index) => <li key={index}><strong>{item.name}</strong>: {item.text}</li>)}</ul></>}
-    {(document.actions?.length ?? 0) > 0 && <><h3>Ações</h3><ul>{document.actions!.map((item, index) => <li key={index}><strong>{item.name}</strong>: {item.text}</li>)}</ul></>}
-    {(document.conditionImmunities?.length ?? 0) > 0 && <><h3>Imunidades condicionais</h3><ul>{document.conditionImmunities!.map((condition) => <li key={condition}>{conditions.find(([code]) => code === condition)?.[1] ?? condition}</li>)}</ul></>}
-    {document.sourceMetadata?.unmapped?.length ? <details><summary>Dados externos preservados sem interpretação</summary><ul>{document.sourceMetadata.unmapped.map((item, index) => <li key={`${item.path}-${index}`}><code>{item.path}</code>: <code>{item.rawJson}</code></li>)}</ul></details> : null}
-    {document.phases.length > 0 && <><h3>Fases e regras</h3>{document.phases.map((phase, index) => <section key={index}><h4>{phase.name}</h4><p>Gatilho: {phase.trigger || 'Não definido'}</p><p>Mudanças: {phase.changes || 'Nenhuma'}</p><p>Regras: {phase.text || 'Nenhuma'}</p></section>)}</>}
-    {document.notes && <><h3>Notas</h3><p>{document.notes}</p></>}
-    {document.sources.length > 0 && <><h3>Referências</h3><ul>{document.sources.map((source, index) => <li key={index}>{source.title}{source.page ? `, p. ${source.page}` : ''}{source.notes ? ` — ${source.notes}` : ''}</li>)}</ul></>}
+    <section className="fu-affinity-section" aria-label="Afinidades de dano">
+      <h3>Afinidades</h3>
+      <div className="fu-affinity-strip">
+        {viewModel.affinities.map((affinity) => <div className={`fu-affinity-cell is-${affinity.state}`} key={affinity.key}>
+          <button type="button" aria-label={`${affinity.label} — ${affinity.stateLabel}`}>
+            <span className="fu-affinity-type" aria-hidden="true">{affinity.label.slice(0, 3).toLocaleUpperCase('pt-BR')}</span>
+            <span className="fu-affinity-code" aria-hidden="true">{affinity.code ?? '·'}</span>
+            <span className="fu-affinity-expanded" aria-hidden="true">{affinity.label} — {affinity.stateLabel}</span>
+          </button>
+        </div>)}
+      </div>
+      {viewModel.sections.conditionImmunities.recorded.length > 0 && <p className="fu-condition-immunities"><strong>Imunidades a condições registradas:</strong> {viewModel.sections.conditionImmunities.recorded.map((item) => item.label).join(', ')}</p>}
+    </section>
+    {viewModel.sections.attacks && <section className="fu-rule-section"><h3>Ataques básicos</h3><ul>{viewModel.sections.attacks.map((item, index) => <li className="fu-rule-row" key={`${item.name}-${index}`}><p><strong>{item.name || 'Ataque sem nome'}</strong><span className="fu-rule-meta"> · {item.range} · alvo: {item.target} · dano: {item.damageType}{item.condition ? ` · condição: ${item.condition}` : ''}</span></p>{item.text && <p className="fu-rule-effect">{item.text}</p>}</li>)}</ul></section>}
+    {viewModel.sections.spells && <section className="fu-rule-section"><h3>Feitiços</h3><ul>{viewModel.sections.spells.map((item, index) => <li className="fu-rule-row" key={`${item.name}-${index}`}><p><strong>{item.name || 'Feitiço sem nome'}</strong><span className="fu-rule-meta"> · {item.cost}</span></p>{item.text && <p className="fu-rule-effect">{item.text}</p>}</li>)}</ul></section>}
+    {viewModel.sections.actions && <section className="fu-rule-section"><h3>Outras ações</h3><ul>{viewModel.sections.actions.map((item, index) => <li className="fu-rule-row" key={`${item.name}-${index}`}><p><strong>{item.name}</strong></p>{item.text && <p className="fu-rule-effect">{item.text}</p>}</li>)}</ul></section>}
+    {viewModel.sections.registeredTraits && <section className="fu-rule-section"><h3>Traços e poderes registrados</h3><ul>{viewModel.sections.registeredTraits.map((item, index) => <li className="fu-rule-row" key={`${item.name}-${index}`}><p><strong>{item.name}</strong></p>{item.text && <p className="fu-rule-effect">{item.text}</p>}</li>)}</ul></section>}
+    {viewModel.sections.equipment && <section className="fu-rule-section"><h3>Equipamento</h3><ul>{viewModel.sections.equipment.map((item, index) => <li className="fu-rule-row" key={`${item.name}-${index}`}><p><strong>{item.name || 'Equipamento sem nome'}</strong><span className="fu-rule-meta"> · {item.kind}{item.category ? ` · ${item.category}` : ''}{item.kind === 'Arma' && item.handLabel !== 'Não se aplica' ? ` · ${item.handLabel}` : ''}</span></p>{item.notes && <p className="fu-rule-effect">{item.notes}</p>}</li>)}</ul></section>}
+    {viewModel.sections.notes && <section className="fu-rule-section"><h3>Notas de uso</h3><p className="fu-preserved-text">{viewModel.sections.notes}</p></section>}
+    {viewModel.sections.description && <section className="fu-rule-section"><h3>Descrição</h3><p className="fu-preserved-text">{viewModel.sections.description}</p></section>}
+    {viewModel.sections.phases && <section className="fu-rule-section"><h3>Fases e regras</h3>{viewModel.sections.phases.map((phase, index) => <div className="fu-rule-row" key={`${phase.name}-${index}`}><p><strong>{phase.name}</strong></p>{phase.trigger && <p className="fu-rule-effect">Gatilho: {phase.trigger}</p>}{phase.changes && <p className="fu-rule-effect">Mudanças: {phase.changes}</p>}{phase.text && <p className="fu-rule-effect">{phase.text}</p>}</div>)}</section>}
+    {viewModel.technical.spellsNeedReview && <p className="fu-review-notice" role="status">Há feitiços importados preservados sem interpretação mecânica. Revise os dados de origem antes de usá-los como regras.</p>}
+    <details className="fu-technical-details"><summary>Dados técnicos e composição dos cálculos</summary>
+      <ul>{calculation.contributions.map((item, index) => <li key={`${item.stat}-${index}`}>{statLabels[item.stat] ?? item.stat}: {item.origin.detail} ({item.value}) — {item.origin.path}</li>)}</ul>
+      {calculation.notices.length > 0 && <><h4>Avisos dos cálculos</h4><ul>{calculation.notices.map((notice, index) => <li key={`${notice.code}-${index}`}>{notice.message}</li>)}</ul></>}
+      <p>Poderes disponíveis: {viewModel.powerBudget.available ?? 'A revisar'} · utilizados: não verificado · restantes: a revisar.</p>
+      {viewModel.technical.equipment.length > 0 && <><h4>Referências técnicas de equipamento</h4><ul>{viewModel.technical.equipment.map((item, index) => <li key={`${item.name}-${index}`}>{item.name}: código {item.itemCode ?? 'sem código'}; catálogo {item.catalogReference}{item.nameOverride && item.catalogName ? `; nome personalizado do item-base ${item.catalogName}` : ''}{item.categoryMismatch ? '; incompatibilidade preservada' : ''}</li>)}</ul></>}
+      {viewModel.technical.sourceMetadata && <p>Origem: {viewModel.technical.sourceMetadata.sourceFormat}, versão do adaptador {viewModel.technical.sourceMetadata.adapterVersion}{viewModel.technical.sourceLocale ? ` · idioma ${viewModel.technical.sourceLocale}` : ''}</p>}
+      {viewModel.technical.unresolvedSourceData.length > 0 && <><h4>Dados externos preservados sem interpretação</h4><ul>{viewModel.technical.unresolvedSourceData.map((item, index) => <li key={`${item.path}-${index}`}><code>{item.path}</code>: <code>{item.rawJson}</code></li>)}</ul></>}
+      {viewModel.technical.source.length > 0 && <><h4>Referências</h4><ul>{viewModel.technical.source.map((source, index) => <li key={`${source.title}-${index}`}>{source.title}{source.page ? `, p. ${source.page}` : ''}{source.notes ? ` — ${source.notes}` : ''}</li>)}</ul></>}
+    </details>
     {imageOpen && props.record.imageDataUrl && <div className="image-viewer-backdrop" role="presentation" onClick={() => setImageOpen(false)}><section className="image-viewer" role="dialog" aria-modal="true" aria-label={`Imagem de ${document.name}`} onClick={(event) => event.stopPropagation()}><button ref={closeImageButton} type="button" className="dialog-close" aria-label="Fechar imagem" onClick={() => setImageOpen(false)}>×</button><img src={props.record.imageDataUrl} alt={`Imagem ampliada de ${document.name}`} /></section></div>}
   </article>;
 }

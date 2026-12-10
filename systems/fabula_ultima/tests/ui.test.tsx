@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import fixture from '../fixtures/valid-monster.json';
 import { FabulaUltimaEditor, FabulaUltimaViewer } from '../web/PortableNotice';
@@ -51,8 +51,13 @@ describe('Fábula Última FU-3 sheet interactions', () => {
     expect(screen.getByText('PV máximo', { exact: true })).toBeTruthy();
     expect(screen.getByText('Crise', { exact: true })).toBeTruthy();
     expect(screen.getByText('DEF efetiva', { exact: true })).toBeTruthy();
-    expect(screen.getByText(/Corpo a corpo; alvo: Defesa; dano: Físico; condição: Nenhuma/)).toBeTruthy();
-    expect(screen.getByText(/Armadura; categoria e empunhadura não se aplicam; item-base do catálogo: Brigantina/)).toBeTruthy();
+    const attack = screen.getAllByRole('listitem').find((item) => item.textContent?.includes('Punho de latão'));
+    expect(attack?.textContent).toContain('Corpo a corpo');
+    expect(attack?.textContent).toContain('alvo: Defesa');
+    expect(attack?.textContent).toContain('dano: Físico');
+    const equipment = screen.getAllByRole('listitem').find((item) => item.textContent?.includes('Brigantina'));
+    expect(equipment?.textContent).toContain('Armadura');
+    expect(equipment?.textContent).toContain('MÁGICA depende de Astúcia.');
     fireEvent.click(screen.getByRole('button', { name: 'Editar' }));
     fireEvent.click(screen.getByRole('button', { name: 'Arquivar' }));
     expect(onEdit).toHaveBeenCalledOnce();
@@ -62,8 +67,8 @@ describe('Fábula Última FU-3 sheet interactions', () => {
   it('renders the host favorite accessory and only one calculation disclosure', () => {
     render(<FabulaUltimaViewer record={{ document: monster, imageDataUrl: null }} titleAccessory={<button type="button" aria-label="Favorito">★</button>} onClose={vi.fn()} onEdit={vi.fn()} onArchive={vi.fn()} onTrash={vi.fn()} onExport={vi.fn()} />);
     expect(screen.getByRole('button', { name: 'Favorito' })).toBeTruthy();
-    expect(screen.getAllByText('Composição dos cálculos', { exact: true })).toHaveLength(1);
-    expect(document.querySelectorAll('.fu-stat-composition')).toHaveLength(1);
+    expect(screen.getAllByText('Dados técnicos e composição dos cálculos', { exact: true })).toHaveLength(1);
+    expect(document.querySelectorAll('.fu-technical-details')).toHaveLength(1);
   });
 
   it('shows spell cost kind and value as distinct information', () => {
@@ -77,10 +82,14 @@ describe('Fábula Última FU-3 sheet interactions', () => {
     const overridden = structuredClone(monster);
     overridden.equipment[0] = { ...overridden.equipment[0]!, kind: 'weapon', itemCode: 'basic.waraxe', name: 'Brigantina', category: 'sword', hands: 2 };
     render(<FabulaUltimaViewer record={{ document: overridden, imageDataUrl: null }} titleAccessory={null} onClose={vi.fn()} onEdit={vi.fn()} onArchive={vi.fn()} onTrash={vi.fn()} onExport={vi.fn()} />);
-    const equipmentSummary = screen.getAllByRole('listitem').find((item) => item.textContent?.includes('nome personalizado do item-base Waraxe'));
-    expect(equipmentSummary?.textContent).toContain('Brigantina');
-    expect(equipmentSummary?.textContent).toContain('categoria: Espada; empunhadura: Duas mãos');
-    expect(equipmentSummary?.textContent).toContain('item-base do catálogo: Waraxe');
+    const equipmentSummary = screen.getAllByRole('listitem').find((item) => item.textContent?.includes('Brigantina'));
+    expect(equipmentSummary?.textContent).toContain('Arma');
+    expect(equipmentSummary?.textContent).toContain('Espada');
+    expect(equipmentSummary?.textContent).toContain('Duas mãos');
+    const technical = screen.getByText('Dados técnicos e composição dos cálculos').closest('details') as HTMLDetailsElement;
+    fireEvent.click(screen.getByText('Dados técnicos e composição dos cálculos'));
+    expect(within(technical).getByText(/basic.waraxe/)).toBeTruthy();
+    expect(within(technical).getByText(/nome personalizado do item-base Waraxe/)).toBeTruthy();
   });
 
   it('hides weapon category controls for armor and requires explicit removal of preserved weapon properties', () => {
