@@ -115,6 +115,7 @@
 .fu-sheet-identity > div { min-width: 0; }
 .fu-monster-sheet .fu-sheet-image { width: 100%; max-width: 240px; height: 230px; margin: 0; justify-self: center; border-color: var(--fu-line); border-radius: 3px; background: var(--fu-violet-light); }
 .fu-monster-sheet .fu-sheet-image img { object-fit: contain; }
+.fu-monster-sheet .image-viewer img { max-height: calc(100vh - 80px); }
 .fu-sheet-introduction { display: flex; min-width: 0; flex-direction: column; }
 .fu-sheet-title-row { display: flex; align-items: stretch; justify-content: space-between; gap: 12px; border-bottom: 2px solid var(--fu-violet); background: linear-gradient(90deg,var(--fu-violet) 0%,var(--fu-violet) 72%,#76517f 100%); }
 .fu-sheet-title-row h2 { min-width: 0; margin: 0; padding: 7px 12px; color: #fff; font-family: Georgia,serif; font-size: clamp(25px,3vw,34px); line-height: 1.15; overflow-wrap: anywhere; text-transform: uppercase; }

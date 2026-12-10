@@ -1,27 +1,35 @@
-# Homologação visual Fábula Ultima
+﻿# Homologação visual Fábula Ultima
 
-Capturas geradas pelo harness `scripts/fu-visual-homologation.mjs` com Edge headless e o app Vite real. Os dados são fixtures locais de teste: Guardião de Latão com retrato, descrição longa e metadados Fultimator contendo `/spells` não mapeado; e Guardião sem imagem com descrição longa. O registro de origem permanece em `sourceMetadata.unmapped`, separado de `document.spells` normalizado, e ativa o aviso de revisão mecânica.
+## Referência de zoom responsivo anterior
 
-## Evidência
+As capturas `1366x768-zoom-200-*.png` são simulação responsiva com viewport CSS reduzida e DPR 2. Elas não comprovam zoom nativo do navegador.
 
-As imagens são capturas de viewport, e `metrics.json` registra largura do documento, colunas de estatísticas e grade do Editor.
+## Zoom nativo a 200% no app Tauri
 
-- Viewer: [1366×768](./1366x768-viewer.png), [1920×1080](./1920x1080-viewer.png), [1024×768](./1024x768-viewer.png), [768×1024](./768x1024-viewer.png), [390×844](./390x844-viewer.png).
-- Editor: [1366×768](./1366x768-editor.png), [1920×1080](./1920x1080-editor.png), [1024×768](./1024x768-editor.png), [768×1024](./768x1024-editor.png), [390×844](./390x844-editor.png).
-- Casos adicionais: [Viewer equivalente a 200%](./1366x768-zoom-200-viewer.png), [Editor equivalente a 200%](./1366x768-zoom-200-editor.png), [sem imagem e descrição longa](./390x844-viewer-no-image-long-description.png), [aviso do feitiço importado para revisão](./1366x768-imported-spell-review-notice.png), [lightbox aberto em desktop](./1366x768-lightbox-open.png), [lightbox aberto em celular](./390x844-lightbox-open.png).
+A evidência abaixo foi produzida no app Tauri de desenvolvimento, no perfil real do WebView2/Edge e no mesmo identificador de app usado normalmente. O harness aplica o fator nativo `ZoomFactor=2` pela API `plugin:webview|set_webview_zoom`; não usa viewport emulada, DPR configurado artificialmente nem CSS `zoom`.
 
-## Achado e correção
+- Viewer: [captura PNG](./1366x768-native-zoom-200-viewer.png)
+- Editor: [captura PNG](./1366x768-native-zoom-200-editor.png)
+- Lightbox com a imagem ampliada: [captura PNG](./1366x768-native-zoom-200-lightbox.png)
+- Métricas verificáveis: [JSON](./native-zoom-200-metrics.json)
+- Imagem local usada no teste: [fixture de retrato](./native-zoom-test-portrait.png)
+- Harness reproduzível: [`scripts/fu-native-zoom-homologation.mjs`](../../../scripts/fu-native-zoom-homologation.mjs)
 
-Na primeira inspeção, o ribbon principal mantinha 10 colunas em 390 px, comprimindo os rótulos e valores até ficarem sobrepostos. A regra de 4 colunas para celular estava perdendo para um seletor base mais específico. A folha local de Fábula Ultima agora aplica a mesma especificidade e reflow em quatro colunas no celular e cinco entre 600–1199 px; desktop mantém dez. As capturas atualizadas mostram células legíveis e nenhum overflow horizontal em qualquer viewport, incluindo 683 CSS px (equivalente responsivo a 200% em 1366 px).
+A janela lógica foi configurada em 1366×768. Viewer, Editor e lightbox mediram `innerWidth=683`, `innerHeight=384`, `devicePixelRatio=2`, `visualViewport.scale=1`, `scrollWidth=683` e nenhum overflow horizontal. O título terminou em x=657,5 e o formulário em x=648,19. Há rolagem vertical esperada. O lightbox apresentou imagem natural de 165×185 CSS px, totalmente contida no viewport (`left=259`, `right=424`, `top=78,5`, `bottom=305,5`).
 
-O retrato e o lightbox foram capturados abertos em desktop e celular; sem retrato, o resumo e a descrição longa mantêm leitura e largura. O aviso para spell importado está visível na captura dedicada. No Editor, cabeçalho, campos e prévia ficam em duas colunas em desktop e uma coluna em larguras menores; a prévia preserva rolagem interna.
+A primeira medição com imagem em proporção paisagem mostrou a imagem do lightbox estendendo 8,8 px além da borda inferior a 200%. A folha de estilo específica de Fábula Ultima agora limita a altura da imagem à área visível; a nova captura e as métricas confirmam que imagem e diálogo cabem no viewport. Nesta captura final, a imagem ficou em `left=259`, `right=424`, `top=99,5`, `bottom=284,5`. Antes da captura do Editor, o harness verifica `monster_get` com imagem persistida e aguarda o formulário estar estável, com `Salvar ficha` habilitado e sem estado `Salvando…`; esses resultados constam em `native-zoom-200-metrics.json`. Também exclui a prévia embutida do Editor ao localizar o Viewer e restaura ZoomFactor 1 em `finally`, inclusive quando a validação falha.
 
-A revisão encontrou o texto do seletor nativo de arquivo cortado em 1024×768, apesar de não haver overflow da página. O campo “Imagem da ficha” agora ocupa a largura completa da seção de identidade; no viewport 1024×768, label e controle medem 889 px. A captura [1024×768 do Editor](./1024x768-editor.png) foi regenerada e inspecionada visualmente.
+### Dados e isolamento
 
-## Limitação
+A biblioteca `Teste dev` (ID `72a7e5ab-5cfe-44bd-b681-2d02156aa9a6`) e o monstro `Teste visual nativo 200%` (ID `ad9f398f-7bf0-48a3-a7f4-72d5451d73f0`, `schemaVersion=2`) foram criados pela interface normal do app, após confirmar que não existiam. O harness substitui a imagem deste monstro de teste pela fixture local usando o seletor normal de arquivo e o botão Salvar ficha. Os testes reutilizam esses registros sem duplicar ou removê-los. Nenhuma das três bibliotecas preexistentes foi alterada. Perfil utilizado: `%APPDATA%\br.com.bibliotecademonstros.digital\data`.
 
-O caso de 200% usa viewport de 683×384 CSS px com DPR 2 para verificar o mesmo espaço responsivo efetivo de um monitor de 1366×768 a 200%; não altera o nível de zoom nativo do Edge. O retrato é um placeholder vetorial local, destinado a validar enquadramento, ampliação e reflow. O feitiço segue o formato importado preservado na fixture, sem importar uma biblioteca externa durante a homologação.
+Para habilitar a chamada nativa de zoom durante esta homologação, foi usado um overlay temporário de configuração/capability em `%TEMP%`, limitado à janela `main` e à permissão `core:webview:allow-set-webview-zoom` junto de `core:default`. Nenhum arquivo permanente de configuração/capability foi editado. Ao final da captura o harness restaura ZoomFactor 1; o runtime Tauri de homologação deve ser fechado e o overlay temporário removido.
 
-## Validação
+### Reprodução
 
-`node scripts/fu-visual-homologation.mjs`: exit status 0; 16 capturas registradas em `metrics.json`, overflow horizontal falso em todos os casos. O Viewer usa 10 colunas em desktop, 5 entre 600–1199 px e 4 em 390 px. O Editor registra o campo de arquivo ocupando duas colunas no breakpoint 1024 px. Os registros de estado confirmam o aviso `/spells` e lightbox aberto em 1366×768 e 390×844. `vitest run systems/fabula_ultima/tests/ui-baseline.test.tsx`: exit status 0, 1 arquivo e 9 testes aprovados, incluindo interação de lightbox, foco e teclado.
+1. Defina `$env:CARGO_TARGET_DIR = Join-Path $env:TEMP 'biblioteca-de-monstros-digital-target'` e `$env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = '--remote-debugging-port=9343'`.
+2. Crie `%TEMP%\fu-native-zoom-webview-permission.json` como overlay Tauri com `app.security.capabilities` igual a `['default', { identifier: 'fu-native-zoom-homologation', windows: ['main'], permissions: ['core:default', 'core:webview:allow-set-webview-zoom'] }]`.
+3. Execute `pnpm tauri dev --config $overlayPath` e, em outro terminal, `node scripts/fu-native-zoom-homologation.mjs`.
+4. O harness confirma a biblioteca/monstro v2 existentes, atualiza a imagem pela UI, abre Viewer, Editor e lightbox, guarda PNGs e métricas e restaura o zoom nativo para 100% em `finally`. Não cria nem apaga dados.
+
+Execução concluída com exit status 0. Métricas completas, IDs e diretório de dados estão no JSON vinculado acima.
