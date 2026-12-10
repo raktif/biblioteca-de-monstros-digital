@@ -26,7 +26,17 @@
 .fu-editor-header-actions .secondary-button { color:#fff; border-color:#ffffff80; background:transparent; }
 .fu-editor-header-actions .primary-button { color:#284d40; background:#fff; }
 .fu-editor-section { display:grid; gap:0; overflow:hidden; border:1px solid var(--fu-line); border-radius:4px; background:var(--fu-editor-surface); }
-.fu-editor-section > h3 { margin:0; padding:12px 16px; color:#fff; background:var(--fu-green); font-size:17px; letter-spacing:.03em; text-transform:uppercase; }
+.fu-editor-section > summary { display:flex; align-items:center; justify-content:space-between; cursor:pointer; list-style:none; color:#fff; background:var(--fu-green); }
+.fu-editor-section > summary::-webkit-details-marker { display:none; }
+.fu-editor-section > h3, .fu-editor-section > summary [role="heading"] { margin:0; padding:12px 16px; color:#fff; background:var(--fu-green); font-size:17px; font-weight:700; letter-spacing:.03em; text-transform:uppercase; }
+.fu-editor-section > summary > span { padding:0 16px; transition:transform .15s ease; }
+.fu-editor-section:not([open]) > summary > span { transform:rotate(-90deg); }
+.fu-editor-section > summary:focus-visible { outline:3px solid var(--fu-focus); outline-offset:2px; }
+.fu-confirm-backdrop { position:fixed; z-index:1000; inset:0; display:grid; place-items:center; padding:20px; background:rgb(20 30 26 / 55%); }
+.fu-confirm-dialog { width:min(100%,480px); padding:22px; border:1px solid var(--fu-line); border-radius:8px; background:var(--fu-surface); box-shadow:0 18px 50px rgb(0 0 0 / 25%); }
+.fu-confirm-dialog h2 { margin-top:0; color:var(--fu-green); }
+.fu-confirm-dialog .form-actions { justify-content:flex-end; }
+.fu-catalog-effects { grid-column:1/-1; padding:10px 12px; border-left:3px solid var(--fu-green); background:var(--fu-green-light); }
 .fu-editor-section > fieldset { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,210px),1fr)); align-items: start; gap: 14px; min-width: 0; margin: 0; padding: 18px; border: 0; border-radius: 0; background: var(--fu-editor-surface); }
 .fu-monster-form > fieldset { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,210px),1fr)); align-items: start; gap: 14px; min-width: 0; margin: 0; padding: 18px; border: 1px solid var(--fu-line); border-top: 3px solid var(--fu-green); border-radius: 4px; background: var(--fu-editor-surface); }
 .fu-monster-form > fieldset > legend, .fu-editor-section > fieldset > legend { padding: 0 8px; color: var(--fu-green); font-family: Georgia,serif; font-size: 16px; font-weight: 700; }

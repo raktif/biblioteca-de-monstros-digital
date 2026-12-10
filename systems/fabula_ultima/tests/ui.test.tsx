@@ -283,4 +283,107 @@ describe('Fábula Última FU-3 sheet interactions', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Salvar ficha' }));
     expect(onSave.mock.calls[0]![0].equipment[0]).toMatchObject({ kind: 'armor', category: null, hands: null });
   });
+
+  it('keeps section drafts when collapsed and reopened', () => {
+    render(<FabulaUltimaEditor {...editorProps()} />);
+    fireEvent.change(screen.getByLabelText('Nome'), { target: { value: 'Draft retained' } });
+    const section = screen.getByRole('heading', { name: 'Informações básicas' }).closest('details') as HTMLDetailsElement;
+    fireEvent.click(within(section).getByText('Informações básicas'));
+    expect(section.open).toBe(false);
+    fireEvent.click(within(section).getByText('Informações básicas'));
+    expect(section.open).toBe(true);
+    expect((screen.getByLabelText('Nome') as HTMLInputElement).value).toBe('Draft retained');
+  });
+
+  it('duplicates a populated attack and asks before removing it', () => {
+    render(<FabulaUltimaEditor {...editorProps()} />);
+    const attackSection = screen.getAllByRole('heading', { name: 'Ataques básicos' })[0]!.closest('details') as HTMLElement;
+    const duplicateButtons = within(attackSection).getAllByRole('button', { name: 'Duplicar' });
+    fireEvent.click(duplicateButtons[0]!);
+    expect(within(attackSection).getAllByLabelText('Nome do ataque')).toHaveLength(monster.attacks.length + 1);
+    expect((within(attackSection).getAllByLabelText('Nome do ataque')[1] as HTMLInputElement).value).toBe(monster.attacks[0]!.name);
+    const removeTrigger = within(attackSection).getAllByRole('button', { name: 'Remover' })[0]!;
+    fireEvent.click(removeTrigger);
+    expect(screen.getByRole('alertdialog')).toBeTruthy();
+    const cancelButton = screen.getByRole('button', { name: 'Cancelar remoção' });
+    const confirmButton = screen.getByRole('button', { name: 'Confirmar remoção' });
+    expect(document.activeElement).toBe(cancelButton);
+    fireEvent.keyDown(cancelButton, { key: 'Tab', shiftKey: true });
+    expect(document.activeElement).toBe(confirmButton);
+    fireEvent.keyDown(confirmButton, { key: 'Tab' });
+    expect(document.activeElement).toBe(cancelButton);
+    fireEvent.click(screen.getByRole('button', { name: 'Cancelar remoção' }));
+    expect(document.activeElement).toBe(removeTrigger);
+    expect(within(attackSection).getAllByLabelText('Nome do ataque')).toHaveLength(monster.attacks.length + 1);
+    fireEvent.click(within(attackSection).getAllByRole('button', { name: 'Remover' })[0]!);
+    fireEvent.click(screen.getByRole('button', { name: 'Confirmar remoção' }));
+    expect(within(attackSection).getAllByLabelText('Nome do ataque')).toHaveLength(monster.attacks.length);
+  });
+
+  it('allows Escape to dismiss the populated-item confirmation', () => {
+    render(<FabulaUltimaEditor {...editorProps()} />);
+    const section = screen.getAllByRole('heading', { name: 'Ataques básicos' })[0]!.closest('details') as HTMLElement;
+    const trigger = within(section).getAllByRole('button', { name: 'Remover' })[0]!;
+    fireEvent.click(trigger);
+    fireEvent.keyDown(screen.getByRole('alertdialog'), { key: 'Escape' });
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    expect(document.activeElement).toBe(trigger);
+    expect(within(section).getAllByLabelText('Nome do ataque')).toHaveLength(monster.attacks.length);
+  });
+
+  it('removes the final blank repeated card immediately and restores focus to its section', () => {
+    render(<FabulaUltimaEditor {...editorProps()} />);
+    const section = screen.getAllByRole('heading', { name: 'Traços e poderes' })[0]!.closest('details') as HTMLElement;
+    const initialCount = within(section).getAllByLabelText('Nome do poder ou ação').length;
+    fireEvent.click(within(section).getByRole('button', { name: 'Adicionar poder ou ação' }));
+    const trigger = within(section).getAllByRole('button', { name: 'Remover' }).at(-1)!;
+    fireEvent.click(trigger);
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    expect(within(section).getAllByLabelText('Nome do poder ou ação')).toHaveLength(initialCount);
+    expect(document.activeElement).toBe(within(section).getAllByText('Traços e poderes')[0]!.closest('summary'));
+  });
+
+  it('filters equipment catalog entries by name or code', () => {
+    render(<FabulaUltimaEditor {...editorProps()} />);
+    const equipmentSection = screen.getAllByRole('heading', { name: 'Equipamento' })[0]!.closest('details') as HTMLElement;
+    fireEvent.change(within(equipmentSection).getByLabelText('Tipo de equipamento'), { target: { value: 'weapon' } });
+    fireEvent.click(screen.getByRole('button', { name: /Confirmar classe/ }));
+    const search = within(equipmentSection).getByLabelText('Buscar no catálogo (nome ou código)');
+    fireEvent.change(search, { target: { value: 'waraxe' } });
+    const catalog = within(equipmentSection).getByLabelText('Item do catálogo de equipamento') as HTMLSelectElement;
+    expect(Array.from(catalog.options).map((option) => option.textContent)).toContain('Waraxe');
+    expect(Array.from(catalog.options).map((option) => option.textContent)).not.toContain('Brigantina');
+    fireEvent.change(search, { target: { value: 'basic.waraxe' } });
+    expect(Array.from(catalog.options).map((option) => option.textContent)).toContain('Waraxe');
+    expect(Array.from(catalog.options).map((option) => option.textContent)).not.toContain('Brigantina');
+  });
+
+  it('does not intercept Ctrl+Enter in editable fields and submits it from the form', () => {
+    const onSave = vi.fn();
+    const { container } = render(<FabulaUltimaEditor {...editorProps(onSave)} />);
+    const textarea = container.querySelector('textarea')!;
+    const select = container.querySelector('select')!;
+    const contenteditable = document.createElement('div');
+    contenteditable.setAttribute('contenteditable', 'true');
+    container.querySelector('form')!.append(contenteditable);
+    fireEvent.keyDown(textarea, { key: 'Enter', ctrlKey: true });
+    fireEvent.keyDown(select, { key: 'Enter', metaKey: true });
+    fireEvent.keyDown(contenteditable, { key: 'Enter', ctrlKey: true });
+    expect(onSave).not.toHaveBeenCalled();
+    fireEvent.keyDown(container.querySelector('form')!, { key: 'Enter', ctrlKey: true });
+    expect(onSave).toHaveBeenCalledOnce();
+  });
+
+  it('confirms removal when a spell has a cost value even with blank name and text, and duplicates spells', () => {
+    const withCost = structuredClone(monster);
+    withCost.spells = [{ name: '', cost: { kind: 'mp', value: 5 }, text: null }];
+    render(<FabulaUltimaEditor {...editorProps()} initial={withCost} />);
+    const spells = screen.getAllByRole('heading', { name: 'Feitiços' })[0]!.closest('details') as HTMLElement;
+    fireEvent.click(within(spells).getByRole('button', { name: 'Duplicar' }));
+    expect(within(spells).getAllByLabelText('Nome do feitiço')).toHaveLength(2);
+    fireEvent.click(within(spells).getAllByRole('button', { name: 'Remover' })[0]!);
+    expect(screen.getByRole('alertdialog')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Cancelar remoção' }));
+    expect(within(spells).getAllByLabelText('Nome do feitiço')).toHaveLength(2);
+  });
 });
