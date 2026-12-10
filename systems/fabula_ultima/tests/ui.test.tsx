@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import fixture from '../fixtures/valid-monster.json';
@@ -187,6 +187,68 @@ describe('Fábula Última FU-3 sheet interactions', () => {
     expect(screen.getByRole('button', { name: 'Favorito' })).toBeTruthy();
     expect(screen.getAllByText('Dados técnicos e composição dos cálculos', { exact: true })).toHaveLength(1);
     expect(document.querySelectorAll('.fu-technical-details')).toHaveLength(1);
+  });
+
+  it('keeps every host sheet action wired to its callback', () => {
+    const callbacks = { onClose: vi.fn(), onEdit: vi.fn(), onArchive: vi.fn(), onTrash: vi.fn(), onExport: vi.fn() };
+    render(<FabulaUltimaViewer record={{ document: monster, imageDataUrl: null }} titleAccessory={null} {...callbacks} />);
+    fireEvent.click(screen.getByRole('button', { name: '← Voltar à biblioteca' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Editar' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Arquivar' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Remover' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Exportar' }));
+    expect(callbacks.onClose).toHaveBeenCalledOnce();
+    expect(callbacks.onEdit).toHaveBeenCalledOnce();
+    expect(callbacks.onArchive).toHaveBeenCalledWith(true);
+    expect(callbacks.onTrash).toHaveBeenCalledOnce();
+    expect(callbacks.onExport).toHaveBeenCalledOnce();
+  });
+
+  it('shows an explicit review warning for imported spells and keeps raw source in technical details', () => {
+    const imported = structuredClone(monster);
+    const rawSpells = '[{"name":"Feitiço externo","spCost":"1"}]';
+    imported.sourceMetadata = { sourceFormat: 'fultimator-json', adapterVersion: 1, unmapped: [{ path: '/spells', rawJson: rawSpells }] };
+    render(<FabulaUltimaViewer record={{ document: imported, imageDataUrl: null }} titleAccessory={null} onClose={vi.fn()} onEdit={vi.fn()} onArchive={vi.fn()} onTrash={vi.fn()} onExport={vi.fn()} />);
+    expect(screen.getByText(/Há feitiços importados preservados sem interpretação mecânica/)).toBeTruthy();
+    const details = screen.getByText('Dados técnicos e composição dos cálculos').closest('details') as HTMLDetailsElement;
+    expect(details.open).toBe(false);
+    fireEvent.click(screen.getByText('Dados técnicos e composição dos cálculos'));
+    expect(within(details).getByText('/spells')).toBeTruthy();
+    expect(within(details).getByText(rawSpells)).toBeTruthy();
+  });
+
+  it('loads and removes a locally selected portrait through the save callback', async () => {
+    const onSave = vi.fn();
+    render(<FabulaUltimaEditor {...editorProps(onSave)} />);
+    const portrait = new File([new Uint8Array([137, 80, 78, 71])], 'portrait.png', { type: 'image/png' });
+    fireEvent.change(screen.getByLabelText('Imagem da ficha'), { target: { files: [portrait] } });
+    await waitFor(() => expect(screen.getAllByRole('img', { name: `Imagem de ${monster.name}` }).length).toBeGreaterThan(0));
+    fireEvent.click(screen.getByRole('button', { name: 'Remover imagem' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Salvar ficha' }));
+    expect(onSave).toHaveBeenCalledOnce();
+    expect(onSave.mock.calls[0]?.[1]).toBeNull();
+    expect(onSave.mock.calls[0]?.[2]).toBe(true);
+  });
+
+  it('reorders attacks without dropping their names or full effect text', () => {
+    const onSave = vi.fn();
+    const initial = structuredClone(monster);
+    initial.attacks[0]!.text = 'Efeito original integral.';
+    render(<FabulaUltimaEditor {...editorProps(onSave)} initial={initial} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Adicionar ataque' }));
+    const attackNames = screen.getAllByLabelText('Nome do ataque');
+    fireEvent.change(attackNames[1]!, { target: { value: 'Ataque adicional' } });
+    const firstAttackCard = attackNames[0]!.parentElement?.parentElement as HTMLElement;
+    const secondAttackCard = attackNames[1]!.parentElement?.parentElement as HTMLElement;
+    fireEvent.change(within(secondAttackCard).getByLabelText('Descrição'), { target: { value: 'Efeito adicional integral.' } });
+    fireEvent.click(within(firstAttackCard).getByRole('button', { name: 'Mover para baixo' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Salvar ficha' }));
+
+    expect(onSave).toHaveBeenCalledOnce();
+    expect(onSave.mock.calls[0]?.[0].attacks).toMatchObject([
+      { name: 'Ataque adicional', text: 'Efeito adicional integral.' },
+      { name: 'Punho de latão', text: 'Efeito original integral.' },
+    ]);
   });
 
   it('shows spell cost kind and value as distinct information', () => {
