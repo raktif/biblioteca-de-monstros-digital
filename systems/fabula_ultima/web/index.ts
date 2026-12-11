@@ -9,79 +9,89 @@ import { validateFabulaUltima } from './validation';
 export { calculateFabulaUltima } from './calculations';
 export type { CalculationInput, CalculationNotice, Contribution, Origin } from './calculations';
 import { FabulaUltimaEditor, FabulaUltimaViewer } from './PortableNotice';
-import { affinityStates, ranks, species } from './vocabularies';
+import { affinityStates, ranks, species, attributeAbbreviations, attributePairLabel, damageTypes } from './vocabularies';
 import type { CreateDraftContext, FacetDefinition, PortableCodec, RpgSystemModule } from '../../../src/core/systems/system-module';
 import { fultimatorJsonV1Importer } from '../importers/fultimator-json-v1';
 import { migrateFabulaUltimaDocument } from './migration';
-import { calculateFabulaUltima } from './calculations';
 import type { SystemViewerProps } from '../../../src/core/systems/system-module';
 
 type Monster = FabulaUltimaMonsterDomainV2;
 
 function FabulaUltimaV2Viewer(props: SystemViewerProps<Monster>) {
-  const document = Number((props.record.document as { schemaVersion: number }).schemaVersion) === 1 ? migrateFabulaUltimaDocument(props.record.document, 1) : props.record.document;
-  const available = calculateFabulaUltima(document).powerBudget.total;
-  const used = document.powers.reduce((sum, power) => sum + power.budgetCost, 0);
-  const reviewItems = document.legacyTraits;
-  const structuredAttacks = document.attacks.filter((attack) => attack.testAttributes || attack.modifier !== null || attack.target || attack.damageFormula || attack.effect);
-  const structuredSpells = document.spells.filter((spell) => spell.testAttribute || spell.target || spell.duration || spell.damageType || spell.effect);
+  const storedDocument = Number((props.record.document as { schemaVersion: number }).schemaVersion) === 1 ? migrateFabulaUltimaDocument(props.record.document, 1) : props.record.document;
+  const legacyTraitsSummary = !storedDocument.traitSummary && storedDocument.description && storedDocument.description.length <= 255;
+  const document = legacyTraitsSummary ? { ...storedDocument, traitSummary: storedDocument.description, description: undefined } : storedDocument;
+  const displayPowers = [
+    ...document.traits.map((power) => ({ ...power, budgetCost: 1 })),
+    ...document.legacyTraits.map((power) => ({ ...power, budgetCost: 1 })),
+    ...document.powers,
+  ];
+  const allPowers = displayPowers.map(({ name, text }) => ({ name, text }));
+  const displayDocument = {
+    ...document,
+    attacks: document.attacks.map((attack) => ({ ...attack, text: [attack.text ? `Descrição: ${attack.text}` : null,
+      attack.testAttributes ? `Teste: ${attributePairLabel(attack.testAttributes as string[]) ?? 'Par de atributos n\u00e3o informado'}${attack.modifier === null ? '' : ` ${attack.modifier >= 0 ? '+' : ''}${attack.modifier}`}` : null,
+      attack.target ? `Alvo ou alcance: ${attack.target}` : null, attack.damageFormula ? `Dano: ${attack.damageFormula.replace(/\bRA\b/g, '[RA]')}` : null,
+      attack.effect ? `Efeito: ${attack.effect}` : null].filter(Boolean).join('\n').replace(/\bRA\b/g, '[RA]') || null })),
+    spells: document.spells.map((spell) => ({ ...spell, text: [spell.text ? `Descrição: ${spell.text}` : null,
+      spell.testAttributes?.length ? `Par de atributos do teste: ${attributePairLabel(spell.testAttributes as string[])}` : spell.testAttribute ? `Atributo do teste: ${attributeAbbreviations[spell.testAttribute as keyof typeof attributeAbbreviations] ?? 'Atributo n\u00e3o informado'}` : null, spell.target ? `Alvo: ${spell.target}` : null,
+      spell.duration ? `Duração: ${spell.duration}` : null, spell.damageType ? `Tipo de dano: ${damageTypes.find(([code]) => code === spell.damageType)?.[1] ?? 'Tipo de dano n\u00e3o informado'}` : null,
+      spell.effect && spell.effect !== spell.text ? `Efeito: ${spell.effect}` : null].filter(Boolean).join('\n').replace(/\bRA\b/g, '[RA]') || null })),
+  };
   return createElement('div', null,
-    createElement(FabulaUltimaViewer as any, { ...props, structuredPowers: document.powers, record: { ...props.record, document: { ...document, traits: document.traits, schemaVersion: 1 } } }),
-    reviewItems.length ? createElement('section', { className: 'fu-rule-section', 'aria-label': 'Registros legados a revisar' },
-      createElement('h3', null, 'Registros legados a revisar'),
-      createElement('ul', null, ...reviewItems.map((item, index) => createElement('li', { key: `${item.name}-${index}` }, createElement('strong', null, item.name), item.text ? ` — ${item.text}` : '')))) : null,
-    document.powers.length ? createElement('section', { className: 'fu-rule-section', 'aria-label': 'Poderes adquiridos' },
-      createElement('h3', null, 'Poderes adquiridos'),
-      createElement('p', null, `Disponíveis: ${available ?? 'a revisar'} · usados: ${used} · restantes: ${available === null ? 'a revisar' : available - used}`),
-      createElement('ul', null, ...document.powers.map((power, index) => createElement('li', { key: `${power.name}-${index}` }, createElement('strong', null, power.name), ` · ${power.budgetCost} ponto(s)`, power.text ? ` — ${power.text}` : '')))) : null,
-    structuredAttacks.length || structuredSpells.length ? createElement('section', { className: 'fu-rule-section', 'aria-label': 'Detalhes mecânicos estruturados' },
-      createElement('h3', null, 'Detalhes mecânicos estruturados'),
-      ...structuredAttacks.map((attack, index) => createElement('p', { key: `attack-${index}` }, `${attack.name}: teste ${attack.testAttributes?.join(' + ') ?? 'a revisar'} ${attack.modifier === null ? '' : `(${attack.modifier >= 0 ? '+' : ''}${attack.modifier})`}; alvo ${attack.target ?? 'a revisar'}; dano ${attack.damageFormula ?? 'a revisar'}; efeito ${attack.effect ?? 'a revisar'}`)),
-      ...structuredSpells.map((spell, index) => createElement('p', { key: `spell-${index}` }, `${spell.name}: teste ${spell.testAttribute ?? 'a revisar'}; alvo ${spell.target ?? 'a revisar'}; duração ${spell.duration ?? 'a revisar'}; dano ${spell.damageType ?? 'a revisar'}; efeito ${spell.effect ?? 'a revisar'}`))) : null);
+    createElement(FabulaUltimaViewer as any, { ...props, structuredPowers: document.powers, displayPowers, record: { ...props.record, document: { ...displayDocument, traits: allPowers, schemaVersion: 1 } } }));
 }
 
 function FabulaUltimaV2Editor(props: import('../../../src/core/systems/system-module').SystemEditorProps<Monster>) {
-  const currentDocument = props.initial ? Number((props.initial as { schemaVersion: number }).schemaVersion) === 1 ? migrateFabulaUltimaDocument(props.initial, 1) : props.initial : undefined;
+  const storedDocument = props.initial ? Number((props.initial as { schemaVersion: number }).schemaVersion) === 1 ? migrateFabulaUltimaDocument(props.initial, 1) : props.initial : undefined;
+  const legacyTraitsSummary = Boolean(storedDocument && !storedDocument.traitSummary && storedDocument.description && storedDocument.description.length <= 255);
+  const currentDocument = storedDocument && legacyTraitsSummary ? { ...storedDocument, traitSummary: storedDocument.description, description: undefined } : storedDocument;
   const [powers, setPowers] = useState<any[]>(() => structuredClone(currentDocument?.powers ?? []));
   const [attacks, setAttacks] = useState<any[]>(() => structuredClone(currentDocument?.attacks ?? []));
   const [spells, setSpells] = useState<any[]>(() => structuredClone(currentDocument?.spells ?? []));
-  const available = currentDocument ? calculateFabulaUltima(currentDocument).powerBudget.total : null;
   const costsAreStructured = powers.every((power) => Number.isInteger(Number(power.budgetCost)) && Number(power.budgetCost) >= 1);
   const used = costsAreStructured ? powers.reduce((sum, power) => sum + Number(power.budgetCost), 0) : undefined;
-  const updateRow = (setter: (rows: any[]) => void, rows: any[], index: number, key: string, value: unknown) => setter(rows.map((row, current) => current === index ? { ...row, [key]: value } : row));
+  const updateStructuredRow = (setter: typeof setAttacks, index: number, key: string, value: unknown, defaults: Record<string, unknown>) => setter((current) => {
+    const rows = [...current];
+    while (rows.length <= index) rows.push({ ...defaults });
+    rows[index] = { ...rows[index], [key]: value };
+    return rows;
+  });
   const initial = currentDocument ? (() => {
     const { powers: _powers, legacyTraits: _legacyTraits, ...current } = currentDocument;
     return {
     ...current,
     traits: [...currentDocument.traits, ...currentDocument.legacyTraits], schemaVersion: 1,
     attacks: currentDocument.attacks.map(({ testAttributes: _test, modifier: _modifier, target: _target, damageFormula: _formula, effect: _effect, ...attack }) => attack),
-    spells: currentDocument.spells.map(({ testAttribute: _test, target: _target, duration: _duration, damageType: _damage, effect: _effect, ...spell }) => spell),
+    spells: currentDocument.spells.map(({ testAttribute: _test, testAttributes: _testAttributes, target: _target, duration: _duration, damageType: _damage, effect: _effect, custom: _custom, ...spell }) => spell),
   }; })() : undefined;
   return createElement('div', { className: 'fu-v2-editor' },
-    createElement(FabulaUltimaEditor as any, { ...props, initial, structuredPowerUsed: used, structuredPowerAvailable: available, structuredPowers: costsAreStructured ? powers : undefined, onSave: (document: FabulaUltimaMonsterDomainV1, image: string | null, remove: boolean) => props.onSave({ ...document,
+    createElement(FabulaUltimaEditor as any, { ...props, initial, structuredPowerUsed: used, structuredPowers: costsAreStructured ? powers : undefined,
+      structuredAttacks: attacks, structuredSpells: spells,
+      onStructuredPowerChange: (index: number, key: string, value: unknown) => updateStructuredRow(setPowers, index, key, value, { name: '', text: null, budgetCost: 1 }),
+      onPowerIncrementChange: (kind: 'hp' | 'mp', count: number) => setPowers((current) => {
+        const powerName = kind === 'hp' ? 'Mais Pontos de Vida' : 'Conjurador (+10 PM)';
+        const retained = current.filter((power) => power.name !== powerName);
+        return [...retained, ...Array.from({ length: Math.max(0, Math.min(100, count)) }, () => ({ name: powerName, text: kind === 'hp' ? '+10 PV máximos.' : '+10 PM máximos e um feitiço aprendido.', budgetCost: 1 }))];
+      }),
+      onStructuredPowerListChange: (sourceIndices: number[]) => setPowers((current) => sourceIndices.map((sourceIndex) => sourceIndex < 0 ? { name: '', text: null, budgetCost: 1 } : structuredClone(current[sourceIndex] ?? { name: '', text: null, budgetCost: 1 }))),
+      onStructuredAttackChange: (index: number, key: string, value: unknown) => {
+        updateStructuredRow(setAttacks, index, key, value, { testAttributes: null, modifier: null, target: null, damageFormula: null, effect: null });
+      },
+      onStructuredSpellChange: (index: number, key: string, value: unknown) => {
+        updateStructuredRow(setSpells, index, key, value, { testAttribute: null, testAttributes: null, target: null, duration: null, damageType: null, effect: null, custom: false });
+      },
+      onStructuredListChange: (list: 'attacks' | 'spells', sourceIndices: number[]) => {
+        if (list === 'attacks') setAttacks((current) => sourceIndices.map((sourceIndex) => sourceIndex < 0 ? { testAttributes: null, modifier: null, target: null, damageFormula: null, effect: null } : structuredClone(current[sourceIndex] ?? { testAttributes: null, modifier: null, target: null, damageFormula: null, effect: null })));
+        else setSpells((current) => sourceIndices.map((sourceIndex) => sourceIndex < 0 ? { testAttribute: null, testAttributes: null, target: null, duration: null, damageType: null, effect: null, custom: false } : structuredClone(current[sourceIndex] ?? { testAttribute: null, testAttributes: null, target: null, duration: null, damageType: null, effect: null, custom: false })));
+      },
+      onSave: (document: FabulaUltimaMonsterDomainV1, image: string | null, remove: boolean) => props.onSave({ ...document,
       schemaVersion: 2, traits: [], legacyTraits: document.traits, powers,
       attacks: document.attacks.map((attack, index) => ({ ...attack, testAttributes: attacks[index]?.testAttributes ?? null, modifier: attacks[index]?.modifier ?? null, target: attacks[index]?.target ?? null, damageFormula: attacks[index]?.damageFormula ?? null, effect: attacks[index]?.effect ?? null })),
-      spells: document.spells.map((spell, index) => ({ ...spell, testAttribute: spells[index]?.testAttribute ?? null, target: spells[index]?.target ?? null, duration: spells[index]?.duration ?? null, damageType: spells[index]?.damageType ?? null, effect: spells[index]?.effect ?? null })),
+      spells: document.spells.map((spell, index) => ({ ...spell, testAttribute: spells[index]?.testAttribute ?? null, testAttributes: spells[index]?.testAttributes ?? null, target: spells[index]?.target ?? null, duration: spells[index]?.duration ?? null, damageType: spells[index]?.damageType ?? null, effect: spells[index]?.effect ?? null, custom: spells[index]?.custom === true })),
     } as unknown as Monster, image, remove) }),
-    createElement('section', { className: 'fu-editor-section fu-v2-structured', 'aria-label': 'Poderes adquiridos' },
-      createElement('h3', null, 'Poderes adquiridos'),
-      createElement('p', null, `Disponíveis: ${available ?? 'a revisar'} · usados: ${used} · restantes: ${available === null ? 'a revisar' : available - used}`),
-      ...powers.map((power, index) => createElement('fieldset', { key: `power-${index}` }, createElement('legend', null, `Poder ${index + 1}`),
-        createElement('label', null, 'Nome', createElement('input', { value: power.name, onChange: (event: any) => updateRow(setPowers, powers, index, 'name', event.target.value) })),
-        createElement('label', null, 'Custo de orçamento', createElement('input', { type: 'number', min: 1, value: power.budgetCost, onChange: (event: any) => updateRow(setPowers, powers, index, 'budgetCost', Number(event.target.value)) })),
-        createElement('label', null, 'Descrição', createElement('textarea', { value: power.text ?? '', onChange: (event: any) => updateRow(setPowers, powers, index, 'text', event.target.value || null) })),
-        createElement('button', { type: 'button', onClick: () => setPowers(powers.filter((_, row) => row !== index)) }, 'Remover poder'))),
-      createElement('button', { type: 'button', onClick: () => setPowers([...powers, { name: '', text: null, budgetCost: 1 }]) }, 'Adicionar poder')),
-    createElement('details', { className: 'fu-v2-structured' }, createElement('summary', null, 'Campos estruturados de ataques e feitiços'),
-      ...attacks.map((attack, index) => createElement('fieldset', { key: `attack-${index}` }, createElement('legend', null, `Ataque: ${attack.name || index + 1}`),
-        createElement('label', null, 'Par de atributos do teste', createElement('input', { value: attack.testAttributes?.join(', ') ?? '', placeholder: 'might, will', onChange: (event: any) => { const values = event.target.value.split(',').map((value: string) => value.trim()); const pair = values.length === 2 && values.every((value: string) => ['might', 'dexterity', 'insight', 'will'].includes(value)) ? values : null; updateRow(setAttacks, attacks, index, 'testAttributes', pair); } })),
-        createElement('label', null, 'Modificador', createElement('input', { type: 'number', value: attack.modifier ?? '', onChange: (event: any) => updateRow(setAttacks, attacks, index, 'modifier', event.target.value === '' ? null : Number(event.target.value)) })),
-        ...(['target', 'damageFormula', 'effect'] as const).map((key) => createElement('label', { key }, key === 'target' ? 'Alvo ou alcance' : key === 'damageFormula' ? 'Fórmula de dano (texto)' : 'Efeito', createElement('textarea', { value: attack[key] ?? '', onChange: (event: any) => updateRow(setAttacks, attacks, index, key, event.target.value || null) }))))),
-      ...spells.map((spell, index) => createElement('fieldset', { key: `spell-${index}` }, createElement('legend', null, `Feitiço: ${spell.name || index + 1}`),
-        createElement('label', null, 'Atributo do teste', createElement('select', { value: spell.testAttribute ?? '', onChange: (event: any) => updateRow(setSpells, spells, index, 'testAttribute', event.target.value || null) }, createElement('option', { value: '' }, 'Não informado'), ...['might', 'dexterity', 'insight', 'will'].map((value) => createElement('option', { key: value, value }, value)))),
-        ...(['target', 'duration'] as const).map((key) => createElement('label', { key }, key === 'target' ? 'Alvo' : 'Duração', createElement('input', { value: spell[key] ?? '', onChange: (event: any) => updateRow(setSpells, spells, index, key, event.target.value || null) }))),
-        createElement('label', null, 'Tipo de dano', createElement('select', { value: spell.damageType ?? '', onChange: (event: any) => updateRow(setSpells, spells, index, 'damageType', event.target.value || null) }, createElement('option', { value: '' }, 'Não informado'), ...['physical', 'air', 'bolt', 'dark', 'earth', 'fire', 'ice', 'light', 'poison'].map((value) => createElement('option', { key: value, value }, value)))),
-        createElement('label', null, 'Efeito', createElement('textarea', { value: spell.effect ?? '', onChange: (event: any) => updateRow(setSpells, spells, index, 'effect', event.target.value || null) }))))));
+
+);
 }
 
 const portable: PortableCodec<Monster> = {
@@ -123,6 +133,11 @@ const portable: PortableCodec<Monster> = {
 export const systemModule: RpgSystemModule<Monster> = {
   descriptor,
   createDraft: (context: CreateDraftContext) => ({ ...migrateFabulaUltimaDocument(fixture, 1), id: context.monsterId, libraryId: context.libraryId, name: '', status: 'active', image: null,
+    description: undefined, level: 0, species: '' as Monster['species'], rank: { kind: '' as Monster['rank']['kind'] }, villain: { kind: '' as Monster['villain']['kind'] },
+    attributes: { might: 8, dexterity: 8, insight: 8, will: 8 },
+    affinities: { physical: 'neutral', air: 'neutral', bolt: 'neutral', dark: 'neutral', earth: 'neutral', fire: 'neutral', ice: 'neutral', light: 'neutral', poison: 'neutral' },
+    conditionImmunities: [], equipment: [], attacks: [], traits: [], actions: [], spells: [], phases: [], notes: '', sources: [],
+    legacyTraits: [], powers: [],
     contentHash: '0'.repeat(64), createdAt: context.now, updatedAt: context.now, rowVersion: 1 }),
   validateDocument: validateFabulaUltima,
   migrateDocument: (value, fromVersion) => {

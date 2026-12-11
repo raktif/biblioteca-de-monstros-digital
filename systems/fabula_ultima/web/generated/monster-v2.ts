@@ -56,6 +56,7 @@ export interface FabulaUltimaMonsterDomainV2 {
   notes: string;
   sources: Source[];
   description?: string;
+  traitSummary?: string;
   sourceLocale?: string;
   actions?: TextEntry[];
   /**
@@ -115,10 +116,12 @@ export interface Spell {
   };
   text: FreeText;
   testAttribute: 'might' | 'dexterity' | 'insight' | 'will' | null;
+  testAttributes?: ('might' | 'dexterity' | 'insight' | 'will')[] | null;
   target: FreeText;
   duration: FreeText;
   damageType: 'physical' | 'air' | 'bolt' | 'dark' | 'earth' | 'fire' | 'ice' | 'light' | 'poison' | null;
   effect: FreeText;
+  custom?: boolean;
 }
 export interface Phase {
   name: string;

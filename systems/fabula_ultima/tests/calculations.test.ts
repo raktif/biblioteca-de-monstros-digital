@@ -60,6 +60,17 @@ describe('FU-2 deterministic calculations', () => {
     }
   });
 
+  it('applies purchased HP and MP increments before rank multipliers and rounds crisis down', () => {
+    expect(calculateFabulaUltima(input({ hpPowerIncrements: 1, mpPowerIncrements: 2 })).stats).toMatchObject({ hp: 60, crisis: 30, mp: 65 });
+    expect(calculateFabulaUltima(input({ rank: { kind: 'elite' }, hpPowerIncrements: 1, mpPowerIncrements: 1 })).stats).toMatchObject({ hp: 120, crisis: 60, mp: 55 });
+    expect(calculateFabulaUltima(input({ adjustments: { hp: { value: 1, path: '/adjustments/hp', origin: 'ajuste' } } })).stats.crisis).toBe(25);
+  });
+
+  it('treats the power budget as a maximum rather than requiring every available point', () => {
+    expect(calculateFabulaUltima(input({ authoredPowerCount: 1 })).notices.some((notice) => notice.code === 'FU_POWER_BUDGET_MISMATCH')).toBe(false);
+    expect(calculateFabulaUltima(input({ authoredPowerCount: 99 })).notices.some((notice) => notice.code === 'FU_POWER_BUDGET_MISMATCH')).toBe(true);
+  });
+
   it('keeps all villain maximums independent of rank', () => {
     for (const [kind, expected] of [['none', 0], ['minor', 5], ['major', 10], ['supreme', 15]] as const) {
       expect(calculateFabulaUltima(input({ rank: { kind: 'elite' }, villain: { kind } })).villain.maximumUltima).toBe(expected);

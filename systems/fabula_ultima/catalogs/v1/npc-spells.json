@@ -1,0 +1,21 @@
+{
+  "catalogVersion": 1,
+  "source": "FU Livro Básico, pp. 310-311",
+  "spells": [
+    { "name": "Acelerar", "cost": 20, "target": "Uma criatura", "duration": "Instantânea", "effect": "O alvo pode imediatamente fazer um ataque livre usando uma arma equipada (ou um ataque básico se o alvo for um NPC)." },
+    { "name": "Brado de Guerra", "cost": 10, "target": "Até três criaturas", "duration": "Cena", "effect": "Enquanto este feitiço durar, cada alvo recebe +1 em testes de Precisão." },
+    { "name": "Concha", "cost": 10, "target": "Pessoal", "duration": "Cena", "effect": "Enquanto este feitiço durar, você torna-se Resistente a dano físico." },
+    { "name": "Condição em Área", "cost": 20, "target": "Especial", "duration": "Instantânea", "effect": "Todos os inimigos que você possa ver ficam abalados, atordoados, fracos ou lentos (escolha um)." },
+    { "name": "Devastação", "cost": 30, "target": "Especial", "duration": "Instantânea", "effect": "Você causa 30 pontos de dano de um tipo à sua escolha a cada inimigo que possa ver. Este feitiço é restrito a criaturas elite ou campeãs de nível 30 ou superior e só pode ser lançado durante seu último turno na rodada." },
+    { "name": "Enfraquecer", "cost": 10, "target": "Uma criatura", "duration": "Cena", "effect": "Enquanto este feitiço durar, todas as fontes que causarem dano de um tipo à sua escolha causam 5 pontos de dano adicional ao alvo." },
+    { "name": "Envenenar", "cost": 10, "target": "Até três criaturas", "duration": "Instantânea", "effect": "Todos os alvos atingidos pelo feitiço ficam envenenados." },
+    { "name": "Fúria", "cost": 10, "target": "Até três criaturas", "duration": "Instantânea", "effect": "Todos os alvos atingidos pelo feitiço ficam enfurecidos." },
+    { "name": "Lamber Feridas", "cost": 5, "target": "Pessoal", "duration": "Instantânea", "effect": "Você recupera 20 PV. A recuperação aumenta para 30 PV no nível 20, 40 PV no nível 40 e 50 PV no nível 60." },
+    { "name": "Maldição", "cost": 5, "target": "Uma criatura", "duration": "Instantânea", "effect": "Escolha uma opção: o alvo fica abalado, atordoado, fraco ou lento." },
+    { "name": "Roubo de Mana", "cost": 10, "target": "Uma criatura", "duration": "Instantânea", "effect": "Você causa (RA + 15) pontos de dano de um tipo à sua escolha ao alvo. Em seguida, recupere uma quantidade de PM igual à metade dos PV que ele perdeu." },
+    { "name": "Roubo de Vida", "cost": 10, "target": "Uma criatura", "duration": "Instantânea", "effect": "Você causa (RA + 15) pontos de dano de um tipo à sua escolha ao alvo. Em seguida, recupere uma quantidade de PV igual à metade dos PV que ele perdeu." },
+    { "name": "Sopro", "cost": 5, "target": "Uma criatura", "duration": "Instantânea", "effect": "Você causa (RA + 10) pontos de dano de um tipo à sua escolha ao alvo." },
+    { "name": "Sopro Amaldiçoado", "cost": 10, "target": "Uma criatura", "duration": "Instantânea", "effect": "Você causa (RA + 15) pontos de dano de um tipo à sua escolha ao alvo, que também fica abalado, atordoado, fraco ou lento (escolha um)." },
+    { "name": "Ultramaldição", "cost": 10, "target": "Uma criatura", "duration": "Instantânea", "effect": "Escolha duas opções: o alvo fica abalado, atordoado, fraco ou lento." }
+  ]
+}

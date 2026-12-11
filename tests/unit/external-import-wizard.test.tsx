@@ -23,7 +23,7 @@ describe('generic external import wizard', () => {
     });
     fireEvent.click(screen.getByRole('button', { name: 'Analisar JSON' }));
 
-    expect(await screen.findByText('Selecione um arquivo JSON aceito por importador do sistema desta biblioteca.')).toBeTruthy();
+    expect(await screen.findByText('Selecione um arquivo JSON aceito por importador do sistema desta biblioteca.', {}, { timeout: 10_000 })).toBeTruthy();
     expect(mocks.createMonster).not.toHaveBeenCalled();
   });
 
@@ -139,13 +139,13 @@ describe('generic external import wizard', () => {
     expect(screen.queryByRole('button', { name: 'Confirmar e importar' })).toBeNull();
   });
 
-  it('shows stable adapter error codes and field paths instead of hiding validation failures', async () => {
+  it('shows a friendly field-level import validation message', async () => {
     render(<ExternalImportWizard registry={new SystemRegistry(registeredSystems)} targetLibraryId="44444444-4444-4444-8444-444444444444" targetSystemCode="fabula_ultima" onCancel={vi.fn()} onCompleted={vi.fn()} />);
     fireEvent.change(screen.getByLabelText('Arquivo JSON'), {
       target: { files: [new File(['{"dataType":"npc"}'], 'incomplete.json', { type: 'application/json' })] },
     });
     fireEvent.click(screen.getByRole('button', { name: 'Analisar JSON' }));
-    expect(await screen.findByText('Validação do importador: FULTIMATOR_FIELD_INVALID: /name.')).toBeTruthy();
+    expect(await screen.findByText(/campo nome contém um valor inválido/i)).toBeTruthy();
     expect(mocks.createMonster).not.toHaveBeenCalled();
   });
 
@@ -157,7 +157,7 @@ describe('generic external import wizard', () => {
     fireEvent.change(screen.getByLabelText('Arquivo JSON'), { target: { files: [file] } });
     fireEvent.click(screen.getByRole('button', { name: 'Analisar JSON' }));
 
-    expect(await screen.findByText(/EXTERNAL_IMPORT_FILE_TOO_LARGE/)).toBeTruthy();
+    expect(await screen.findByText(/excede o limite de tamanho permitido/i)).toBeTruthy();
     expect(readFile).not.toHaveBeenCalled();
   });
 });

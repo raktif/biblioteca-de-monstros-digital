@@ -1,20 +1,37 @@
 {
   "catalogVersion": 1,
   "items": [
-    {
-      "code": "armor.brigandine.v1",
-      "kind": "armor",
-      "name": "Brigantina",
-      "defense": { "kind": "fixed", "value": 10 },
-      "magicDefense": { "kind": "attribute", "attribute": "astucia" },
-      "initiativeModifier": -2,
-      "source": "DIRETRIZES_BMD_PILOTO_FABULA_ULTIMA.md"
-    },
-    {
-      "code": "basic.waraxe",
-      "kind": "weapon",
-      "name": "Waraxe",
-      "source": "DIRETRIZES_BMD_PILOTO_FABULA_ULTIMA.md"
-    }
+    { "code": "weapon.steel-dagger.v1", "kind": "weapon", "name": "Adaga de aço", "weaponCategory": "dagger", "hands": 1, "attackAttributes": ["dexterity", "insight"], "damageFormula": "RA + 4", "source": "FU Livro Básico, pp. 130-131" },
+    { "code": "weapon.unarmed.v1", "kind": "weapon", "name": "Ataque desarmado", "weaponCategory": "brawling", "hands": 1, "attackAttributes": ["dexterity", "might"], "damageFormula": "RA + 0", "source": "FU Livro Básico, p. 130" },
+    { "code": "weapon.crossbow.v1", "kind": "weapon", "name": "Besta", "weaponCategory": "bow", "hands": 2, "attackAttributes": ["dexterity", "insight"], "damageFormula": "RA + 8", "range": "ranged", "source": "FU Livro Básico, p. 130" },
+    { "code": "armor.brigandine.v1", "kind": "armor", "name": "Brigantina", "defense": { "kind": "fixed", "value": 10 }, "magicDefense": { "kind": "attribute", "attribute": "insight", "modifier": 0 }, "initiativeModifier": -2, "source": "FU Livro Básico, p. 132" },
+    { "code": "weapon.staff.v1", "kind": "weapon", "name": "Cajado", "weaponCategory": "arcane", "hands": 2, "attackAttributes": ["will", "will"], "damageFormula": "RA + 6", "source": "FU Livro Básico, p. 130" },
+    { "code": "armor.silk-shirt.v1", "kind": "armor", "name": "Camisa de seda", "defense": { "kind": "attribute", "attribute": "dexterity", "modifier": 0 }, "magicDefense": { "kind": "attribute", "attribute": "insight", "modifier": 2 }, "initiativeModifier": -1, "source": "FU Livro Básico, p. 132" },
+    { "code": "weapon.chain-whip.v1", "kind": "weapon", "name": "Chicote de correntes", "weaponCategory": "flail", "hands": 2, "attackAttributes": ["dexterity", "dexterity"], "damageFormula": "RA + 8", "source": "FU Livro Básico, p. 130" },
+    { "code": "shield.bronze.v1", "kind": "shield", "name": "Escudo de bronze", "defense": { "kind": "fixed", "value": 2 }, "source": "FU Livro Básico, p. 133" },
+    { "code": "shield.runic.v1", "kind": "shield", "name": "Escudo rúnico", "defense": { "kind": "fixed", "value": 2 }, "magicDefense": { "kind": "fixed", "value": 2 }, "source": "FU Livro Básico, p. 133" },
+    { "code": "weapon.bronze-sword.v1", "kind": "weapon", "name": "Espada de bronze", "weaponCategory": "sword", "hands": 1, "attackAttributes": ["dexterity", "might"], "precisionModifier": 1, "damageFormula": "RA + 6", "source": "FU Livro Básico, p. 131" },
+    { "code": "weapon.improvised-ranged.v1", "kind": "weapon", "name": "Improvisada (à distância)", "weaponCategory": "throwing", "hands": 1, "attackAttributes": ["dexterity", "might"], "damageFormula": "RA + 2", "range": "ranged", "source": "FU Livro Básico, p. 131" },
+    { "code": "weapon.improvised-melee.v1", "kind": "weapon", "name": "Improvisada (corpo a corpo)", "weaponCategory": "brawling", "hands": 1, "attackAttributes": ["dexterity", "might"], "damageFormula": "RA + 2", "source": "FU Livro Básico, p. 130" },
+    { "code": "weapon.katana.v1", "kind": "weapon", "name": "Katana", "weaponCategory": "sword", "hands": 2, "attackAttributes": ["dexterity", "insight"], "precisionModifier": 1, "damageFormula": "RA + 10", "source": "FU Livro Básico, p. 131" },
+    { "code": "weapon.light-spear.v1", "kind": "weapon", "name": "Lança leve", "weaponCategory": "spear", "hands": 1, "attackAttributes": ["dexterity", "might"], "damageFormula": "RA + 8", "source": "FU Livro Básico, p. 131" },
+    { "code": "weapon.heavy-spear.v1", "kind": "weapon", "name": "Lança pesada", "weaponCategory": "spear", "hands": 2, "attackAttributes": ["dexterity", "might"], "damageFormula": "RA + 12", "source": "FU Livro Básico, p. 131" },
+    { "code": "basic.waraxe", "kind": "weapon", "name": "Machado de guerra", "weaponCategory": "heavy", "hands": 2, "attackAttributes": ["might", "might"], "damageFormula": "RA + 14", "source": "FU Livro Básico, p. 131" },
+    { "code": "weapon.broad-axe.v1", "kind": "weapon", "name": "Machado largo", "weaponCategory": "heavy", "hands": 1, "attackAttributes": ["might", "might"], "damageFormula": "RA + 10", "source": "FU Livro Básico, p. 131" },
+    { "code": "weapon.iron-hammer.v1", "kind": "weapon", "name": "Martelo de ferro", "weaponCategory": "heavy", "hands": 1, "attackAttributes": ["might", "might"], "damageFormula": "RA + 6", "source": "FU Livro Básico, p. 131" },
+    { "code": "weapon.greatsword.v1", "kind": "weapon", "name": "Montante", "weaponCategory": "sword", "hands": 2, "attackAttributes": ["dexterity", "might"], "precisionModifier": 1, "damageFormula": "RA + 10", "source": "FU Livro Básico, p. 131" },
+    { "code": "armor.steel-plate.v1", "kind": "armor", "name": "Placa de aço", "defense": { "kind": "fixed", "value": 12 }, "magicDefense": { "kind": "attribute", "attribute": "insight", "modifier": 0 }, "initiativeModifier": -4, "source": "FU Livro Básico, p. 132" },
+    { "code": "armor.bronze-plate.v1", "kind": "armor", "name": "Placa de bronze", "defense": { "kind": "fixed", "value": 11 }, "magicDefense": { "kind": "attribute", "attribute": "insight", "modifier": 0 }, "initiativeModifier": -3, "source": "FU Livro Básico, p. 132" },
+    { "code": "armor.runic-plate.v1", "kind": "armor", "name": "Placa rúnica", "defense": { "kind": "fixed", "value": 11 }, "magicDefense": { "kind": "attribute", "attribute": "insight", "modifier": 1 }, "initiativeModifier": -3, "source": "FU Livro Básico, p. 132" },
+    { "code": "weapon.pistol.v1", "kind": "weapon", "name": "Pistola", "weaponCategory": "firearm", "hands": 1, "attackAttributes": ["dexterity", "insight"], "damageFormula": "RA + 8", "range": "ranged", "source": "FU Livro Básico, p. 130" },
+    { "code": "weapon.rapier.v1", "kind": "weapon", "name": "Rapieira", "weaponCategory": "sword", "hands": 1, "attackAttributes": ["dexterity", "insight"], "precisionModifier": 1, "damageFormula": "RA + 6", "source": "FU Livro Básico, p. 131" },
+    { "code": "armor.none.v1", "kind": "armor", "name": "Sem armadura", "defense": { "kind": "attribute", "attribute": "dexterity", "modifier": 0 }, "magicDefense": { "kind": "attribute", "attribute": "insight", "modifier": 0 }, "source": "FU Livro Básico, p. 132" },
+    { "code": "weapon.shuriken.v1", "kind": "weapon", "name": "Shuriken", "weaponCategory": "throwing", "hands": 1, "attackAttributes": ["dexterity", "insight"], "damageFormula": "RA + 4", "range": "ranged", "source": "FU Livro Básico, p. 131" },
+    { "code": "weapon.brass-knuckles.v1", "kind": "weapon", "name": "Soqueira de ferro", "weaponCategory": "brawling", "hands": 1, "attackAttributes": ["dexterity", "might"], "damageFormula": "RA + 6", "source": "FU Livro Básico, p. 130" },
+    { "code": "weapon.tome.v1", "kind": "weapon", "name": "Tomo", "weaponCategory": "arcane", "hands": 2, "attackAttributes": ["insight", "insight"], "damageFormula": "RA + 6", "source": "FU Livro Básico, p. 130" },
+    { "code": "armor.travel-clothes.v1", "kind": "armor", "name": "Traje de viagem", "defense": { "kind": "attribute", "attribute": "dexterity", "modifier": 1 }, "magicDefense": { "kind": "attribute", "attribute": "insight", "modifier": 1 }, "initiativeModifier": -1, "source": "FU Livro Básico, p. 132" },
+    { "code": "armor.combat-tunic.v1", "kind": "armor", "name": "Túnica de combate", "defense": { "kind": "attribute", "attribute": "dexterity", "modifier": 1 }, "magicDefense": { "kind": "attribute", "attribute": "insight", "modifier": 1 }, "source": "FU Livro Básico, p. 132" },
+    { "code": "armor.sage-vest.v1", "kind": "armor", "name": "Veste de sábio", "defense": { "kind": "attribute", "attribute": "dexterity", "modifier": 1 }, "magicDefense": { "kind": "attribute", "attribute": "insight", "modifier": 2 }, "initiativeModifier": -2, "source": "FU Livro Básico, p. 132" },
+    { "code": "weapon.shortbow.v1", "kind": "weapon", "name": "Arco curto", "weaponCategory": "bow", "hands": 2, "attackAttributes": ["dexterity", "dexterity"], "damageFormula": "RA + 8", "range": "ranged", "source": "FU Livro Básico, p. 130" }
   ]
 }

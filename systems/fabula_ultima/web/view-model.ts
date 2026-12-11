@@ -1,4 +1,4 @@
-import type { FabulaUltimaMonsterDomainV1 } from './generated/monster-v1';
+﻿import type { FabulaUltimaMonsterDomainV1 } from './generated/monster-v1';
 import { calculateFabulaUltima } from './calculations';
 import {
   affinityStates, attackRangeLabel, conditionLabel, damageTypes, equipmentKindLabel,
@@ -8,20 +8,23 @@ import {
 import equipmentCatalog from '../catalogs/v1/equipment.json';
 
 type Monster = FabulaUltimaMonsterDomainV1;
-const affinityStateLabel = (value: Monster['affinities'][keyof Monster['affinities']]) => affinityStates.find(([code]) => code === value)?.[1] ?? value;
-const speciesLabel = (value: Monster['species']) => species.find(([code]) => code === value)?.[1] ?? value;
-const rankLabel = (value: Monster['rank']['kind']) => ranks.find(([code]) => code === value)?.[1] ?? value;
-const villainLabel = (value: Monster['villain']['kind']) => villains.find(([code]) => code === value)?.[1] ?? value;
+const affinityStateLabel = (value: Monster['affinities'][keyof Monster['affinities']]) => affinityStates.find(([code]) => code === value)?.[1] ?? 'Outro valor';
+const speciesLabel = (value: Monster['species']) => species.find(([code]) => code === value)?.[1] ?? 'Outra espécie';
+const rankLabel = (value: Monster['rank']['kind']) => ranks.find(([code]) => code === value)?.[1] ?? 'Outra patente';
+const villainLabel = (value: Monster['villain']['kind']) => villains.find(([code]) => code === value)?.[1] ?? 'Outro tipo de vilão';
 const nonEmpty = (value: string | null | undefined): value is string => Boolean(value?.trim());
 const sectionOrNull = <T,>(items: T[]): T[] | null => items.length ? items : null;
 
 export type FabulaUltimaViewModel = ReturnType<typeof buildFabulaUltimaViewModel>;
 
 /** Maps schema v1 into display-ready, explicitly non-inferential game and technical data. */
-export function buildFabulaUltimaViewModel(document: Monster, structuredPowers?: readonly { budgetCost: number }[]) {
+export function buildFabulaUltimaViewModel(document: Monster, structuredPowers?: readonly { name?: string; budgetCost: number }[]) {
   const calculation = calculateFabulaUltima({
     species: document.species, level: document.level, rank: document.rank, villain: document.villain,
     attributes: document.attributes, affinities: document.affinities, equipment: document.equipment,
+    authoredPowerCount: structuredPowers?.reduce((sum, power) => sum + power.budgetCost, 0),
+    hpPowerIncrements: structuredPowers?.filter((power) => power.name === 'Mais Pontos de Vida').reduce((sum, power) => sum + power.budgetCost, 0),
+    mpPowerIncrements: structuredPowers?.filter((power) => power.name === 'Conjurador (+10 PM)').reduce((sum, power) => sum + power.budgetCost, 0),
   });
   const equipment = document.equipment.map((item) => ({
     name: item.name,
@@ -42,8 +45,9 @@ export function buildFabulaUltimaViewModel(document: Monster, structuredPowers?:
   const unresolvedSourceData = document.sourceMetadata?.unmapped ?? [];
   const unresolvedSpells = unresolvedSourceData.filter((item) => item.path === '/spells' || item.path.startsWith('/spells/'));
   const phases = document.phases
-    .filter((phase) => [phase.trigger, phase.changes, phase.text].some(nonEmpty))
+    .filter((phase) => nonEmpty(phase.name) || [phase.trigger, phase.changes, phase.text].some(nonEmpty))
     .map((phase) => ({ name: phase.name, trigger: phase.trigger, changes: phase.changes, text: phase.text }));
+  const legacyTraitsSummary = !document.traitSummary && nonEmpty(document.description) && document.description.length <= 255;
 
   return {
     identity: {
@@ -53,7 +57,8 @@ export function buildFabulaUltimaViewModel(document: Monster, structuredPowers?:
       rank: rankLabel(document.rank.kind),
       soldiersEquivalent: document.rank.kind === 'champion' ? document.rank.soldiersEquivalent ?? null : null,
       villain: villainLabel(document.villain.kind),
-      description: document.description ?? null,
+      traitSummary: nonEmpty(document.traitSummary) ? document.traitSummary : legacyTraitsSummary ? document.description! : null,
+      description: legacyTraitsSummary || !nonEmpty(document.description) ? null : document.description,
     },
     attributes: [
       { key: 'dexterity', label: 'DES', die: document.attributes.dexterity },
@@ -92,11 +97,12 @@ export function buildFabulaUltimaViewModel(document: Monster, structuredPowers?:
       equipment: sectionOrNull(equipment.map(({ technical: _technical, ...item }) => item)),
       conditionImmunities: {
         speciesDefaults: calculation.species.conditionImmunities.map((code) => ({ code, label: conditionLabel(code) })),
-        recorded: (document.conditionImmunities ?? []).map((code) => ({ code, label: conditionLabel(code) })),
+        recorded: (document.conditionImmunities ?? []).map((code) => ({ code, label: conditionLabel(code) }))
+          .sort((left, right) => left.label.localeCompare(right.label, 'pt-BR')),
       },
       notes: nonEmpty(document.notes) ? document.notes : null,
-      description: nonEmpty(document.description) ? document.description : null,
       phases: sectionOrNull(phases),
+      references: sectionOrNull(document.sources.map((source) => ({ title: source.title, page: source.page, notes: source.notes }))),
     },
     technical: {
       calculations: calculation.contributions,

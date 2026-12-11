@@ -93,7 +93,7 @@ describe('descoberta dos manifests de sistema', () => {
     const manifest = JSON.parse(await readFile(manifestPath, 'utf8'));
     manifest.fixtures.validMonster = 'fixtures/missing.json';
     await writeFile(manifestPath, JSON.stringify(manifest));
-    await expect(discoverSystems(systemsRoot)).rejects.toThrow('fixtures.validMonster not found');
+    await expect(discoverSystems(systemsRoot)).rejects.toThrow('SYSTEM_MANIFEST_INVALID: alpha-system.fixtures.bySchemaVersion.1 not found: fixtures/missing.json');
   });
 
   it('rejeita fixture JSON sintaticamente valida que nao cumpre o schema', async () => {

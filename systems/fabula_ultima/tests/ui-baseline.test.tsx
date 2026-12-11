@@ -37,7 +37,7 @@ describe('Fábula Última Viewer P0.1 presentation', () => {
     expect(screen.getByRole('button', { name: 'Veneno — Imune' })).toBeTruthy();
     expect(screen.getByText(/Punho de latão/)).toBeTruthy();
     expect(screen.queryByRole('button', { name: /Ampliar imagem/ })).toBeNull();
-    expect(screen.getByText(/Traços registrados:/)).toBeTruthy();
+    expect(screen.getByText(/Poderes registrados:/)).toBeTruthy();
   });
 
   it('places an image beside the summary and opens an accessible lightbox', () => {
@@ -52,41 +52,47 @@ describe('Fábula Última Viewer P0.1 presentation', () => {
 
     fireEvent.click(thumbnail);
     expect(screen.getByRole('dialog', { name: `Imagem de ${monster.name}` })).toBeTruthy();
-    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Fechar imagem' }));
+    expect(document.querySelector('.image-viewer-backdrop')?.parentElement).toBe(document.body);
+    const imageDialog = screen.getByRole('dialog', { name: `Imagem de ${monster.name}` });
+    expect(screen.queryByRole('button', { name: 'Fechar imagem' })).toBeNull();
+    expect(document.activeElement).toBe(imageDialog);
     fireEvent.keyDown(window, { key: 'Tab' });
-    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Fechar imagem' }));
-    expect(document.querySelector('.image-viewer img')?.getAttribute('alt')).toBe(`Imagem ampliada de ${monster.name}`);
-    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(document.activeElement).toBe(imageDialog);
+    const enlargedImage = document.querySelector('.image-viewer img') as HTMLImageElement;
+    expect(enlargedImage.getAttribute('alt')).toBe(`Imagem ampliada de ${monster.name}`);
+    fireEvent.click(enlargedImage);
     expect(screen.queryByRole('dialog', { name: `Imagem de ${monster.name}` })).toBeNull();
     expect(document.activeElement).toBe(thumbnail);
+    fireEvent.click(thumbnail);
+    fireEvent.click(document.querySelector('.image-viewer')!);
+    expect(screen.queryByRole('dialog', { name: `Imagem de ${monster.name}` })).toBeNull();
+    fireEvent.click(thumbnail);
+    fireEvent.click(document.querySelector('.image-viewer-backdrop')!);
+    expect(screen.queryByRole('dialog', { name: `Imagem de ${monster.name}` })).toBeNull();
   });
 
-  it('records the current treatment of a populated spell and long description', () => {
+  it('shows traits and long description beneath the identity without a separate description section', () => {
     const document = structuredClone(monster);
+    document.traitSummary = 'Forte, protetor e curioso';
     document.description = 'Descrição extensa de referência. '.repeat(20);
     document.spells = [{ name: 'Raio ígneo', cost: { kind: 'perTarget', value: 3 }, text: 'Atinge cada alvo.' }];
     render(<FabulaUltimaViewer {...viewerProps(document)} />);
 
     expect(screen.getByText('Feitiços')).toBeTruthy();
     expect(screen.getAllByRole('listitem').some((item) => /Raio ígneo.*Custo por alvo: 3 PM/.test(item.textContent ?? ''))).toBe(true);
-    expect(screen.getByText('Descrição')).toBeTruthy();
+    expect(screen.getByText('Traços:', { selector: 'strong' })).toBeTruthy();
+    expect(screen.getAllByText('Descrição:', { selector: 'strong' }).length).toBeGreaterThan(0);
+    expect(screen.queryByRole('heading', { name: 'Descrição' })).toBeNull();
+    expect(screen.getByText('Traços:', { selector: 'strong' }).parentElement?.textContent).toContain('Forte, protetor e curioso');
     expect(screen.getAllByText(/Descrição extensa de referência/).length).toBeGreaterThan(0);
   });
 
-  it('records that unresolved imported source data is shown in a disclosure section', () => {
+  it('does not show technical source metadata in the monster sheet', () => {
     const document = structuredClone(monster);
-    document.sourceMetadata = {
-      sourceFormat: 'fultimator-json',
-      adapterVersion: 1,
-      unmapped: [{ path: '/spells', rawJson: '[{"name":"Feitiço legado"}]' }],
-    };
+    document.sourceMetadata = { sourceFormat: 'fultimator-json', adapterVersion: 1, unmapped: [{ path: '/spells', rawJson: '[{"name":"Feiti\u00e7o legado"}]' }] };
     render(<FabulaUltimaViewer {...viewerProps(document)} />);
-
-    const disclosure = screen.getByText('Dados externos preservados sem interpretação').closest('details');
-    expect(disclosure).toBeTruthy();
-    expect(disclosure?.open).toBe(false);
-    fireEvent.click(screen.getByText('Dados externos preservados sem interpretação'));
-    expect(within(disclosure as HTMLDetailsElement).getByText('/spells')).toBeTruthy();
+    expect(screen.queryByText('Dados externos preservados sem interpreta\u00e7\u00e3o')).toBeNull();
+    expect(globalThis.document.body.textContent).not.toContain('/spells');
   });
 
   it('renders nine affinity cells with permanent abbreviations and accessible full labels', () => {
@@ -108,16 +114,16 @@ describe('Fábula Última Viewer P0.1 presentation', () => {
     render(<FabulaUltimaViewer {...viewerProps(document)} />);
 
     const sectionHeadings = screen.getAllByRole('heading', { level: 3 }).map((heading) => heading.textContent);
-    expect(sectionHeadings).toEqual(['Afinidades', 'Ataques básicos', 'Feitiços', 'Outras ações', 'Traços e poderes registrados', 'Equipamento', 'Notas de uso', 'Fases e regras']);
-    expect(screen.getByText('Efeito integral sem fórmula inferida.')).toBeTruthy();
-    expect(screen.getByText('O efeito integral continua legível.')).toBeTruthy();
+    expect(sectionHeadings).toEqual(['Afinidades', 'Ataques', 'Feitiços', 'Outras ações', 'Poderes (1)', 'Equipamento', 'Notas', 'Referências', 'Fases']);
+    expect(globalThis.document.body.textContent).toContain('Efeito integral sem');
+    expect(globalThis.document.body.textContent).toContain('O efeito integral continua');
     expect(screen.getByText('Ação descrita pela fonte.')).toBeTruthy();
     expect(screen.getByText('Regra da fase preservada.')).toBeTruthy();
     expect(screen.queryByRole('heading', { name: 'Descrição' })).toBeNull();
     expect(screen.queryByRole('heading', { name: 'Imunidades condicionais' })).toBeNull();
   });
 
-  it('keeps equipment play details visible and catalog diagnostics inside collapsed technical data', () => {
+  it('keeps equipment play details visible without showing technical diagnostics on the sheet', () => {
     const document = structuredClone(monster);
     document.equipment[0] = { ...document.equipment[0]!, itemCode: 'missing.catalog.item', name: 'Armadura preservada', notes: 'Bônus de defesa registrado.' };
     render(<FabulaUltimaViewer {...viewerProps(document)} />);
@@ -126,10 +132,8 @@ describe('Fábula Última Viewer P0.1 presentation', () => {
     expect(equipment?.textContent).toContain('Armadura preservada');
     expect(equipment?.textContent).toContain('Bônus de defesa registrado.');
     expect(equipment?.textContent).not.toContain('missing.catalog.item');
-    const technical = screen.getByText('Dados técnicos e composição dos cálculos').closest('details') as HTMLDetailsElement;
-    expect(technical.open).toBe(false);
-    fireEvent.click(screen.getByText('Dados técnicos e composição dos cálculos'));
-    expect(within(technical).getByText(/missing.catalog.item/)).toBeTruthy();
+    expect(screen.queryByText('Dados técnicos e composição dos cálculos')).toBeNull();
+    expect(globalThis.document.body.textContent).not.toContain('missing.catalog.item');
   });
 
   it('records current Editor draft submission and repeatable attack controls', () => {
@@ -140,6 +144,10 @@ describe('Fábula Última Viewer P0.1 presentation', () => {
     fireEvent.click(screen.getByText('Adicionar ataque'));
     expect(screen.getAllByLabelText('Nome do ataque')).toHaveLength(2);
     fireEvent.change(screen.getAllByLabelText('Nome do ataque')[1]!, { target: { value: 'Investida' } });
+    const newAttack = screen.getAllByLabelText('Nome do ataque')[1]!.parentElement?.parentElement as HTMLElement;
+    fireEvent.change(within(newAttack).getByLabelText('Alcance'), { target: { value: 'melee' } });
+    fireEvent.change(within(newAttack).getByLabelText('Defesa-alvo'), { target: { value: 'defense' } });
+    fireEvent.change(within(newAttack).getByLabelText('Tipo de dano'), { target: { value: 'physical' } });
     fireEvent.click(screen.getByRole('button', { name: 'Salvar ficha' }));
 
     expect(onSave).toHaveBeenCalledOnce();
@@ -148,19 +156,17 @@ describe('Fábula Última Viewer P0.1 presentation', () => {
     ] });
   });
 
-  it('records equipment-link cancellation and explicit confirmation before changing its kind', () => {
+  it('clears equipment links and custom fields immediately when the kind changes', () => {
     render(<FabulaUltimaEditor initial={structuredClone(monster)} initialImage={null} saving={false} serverError="" onCancel={vi.fn()} onSave={vi.fn()} />);
     const kind = screen.getByLabelText('Tipo de equipamento') as HTMLSelectElement;
 
     fireEvent.change(kind, { target: { value: 'weapon' } });
-    expect(screen.getByText(/vínculo de catálogo será removido/)).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Cancelar troca' }));
-    expect(kind.value).toBe('armor');
-    expect((screen.getByLabelText('Item do catálogo de equipamento') as HTMLSelectElement).value).toBe('armor.brigandine.v1');
-
-    fireEvent.change(kind, { target: { value: 'weapon' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Confirmar classe e remover vínculo incompatível' }));
     expect(kind.value).toBe('weapon');
     expect((screen.getByLabelText('Item do catálogo de equipamento') as HTMLSelectElement).value).toBe('');
+    expect((screen.getByLabelText('Nome do equipamento (personalizado)') as HTMLInputElement).value).toBe('');
+    expect(screen.getByLabelText('Categoria da arma')).toBeTruthy();
+    expect((screen.getByLabelText('Categoria da arma') as HTMLSelectElement).value).toBe('');
+    expect((screen.getByLabelText('Empunhadura') as HTMLSelectElement).value).toBe('');
+    expect((screen.getByLabelText('Observações') as HTMLTextAreaElement).value).toBe('');
   });
 });

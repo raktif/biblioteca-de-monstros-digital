@@ -302,6 +302,10 @@
       "type": "string",
       "maxLength": 50000
     },
+    "traitSummary": {
+      "type": "string",
+      "maxLength": 255
+    },
     "sourceLocale": {
       "type": "string",
       "minLength": 2,
@@ -623,6 +627,17 @@
             null
           ]
         },
+        "testAttributes": {
+          "oneOf": [
+            {
+              "type": "array",
+              "items": { "enum": ["might", "dexterity", "insight", "will"] },
+              "minItems": 2,
+              "maxItems": 2
+            },
+            { "type": "null" }
+          ]
+        },
         "target": {
           "$ref": "#/$defs/freeText"
         },
@@ -645,6 +660,9 @@
         },
         "effect": {
           "$ref": "#/$defs/freeText"
+        },
+        "custom": {
+          "type": "boolean"
         }
       }
     },

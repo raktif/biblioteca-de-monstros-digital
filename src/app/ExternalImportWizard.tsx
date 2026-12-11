@@ -20,6 +20,25 @@ function issueText(issue: { path: string; message: string }): string {
 
 function importErrorMessage(reason: unknown, fallback: string): string {
   const message = reason instanceof Error ? reason.message.trim() : '';
+  const externalCode = message.match(/^((?:FULTIMATOR|EXTERNAL_IMPORT)_[A-Z0-9_]+)(?::\s*(\/[^\s]+))?$/);
+  if (externalCode) {
+    const [, code, path = ''] = externalCode;
+    const fieldLabels: Record<string, string> = { name: 'nome', lvl: 'nível', species: 'espécie', rank: 'patente', attributes: 'atributos', description: 'traços', imgurl: 'imagem', soldiersEquivalent: 'equivalente em soldados' };
+    const field = path.split('/').filter(Boolean).map((part) => /^\d+$/.test(part) ? `item ${Number(part) + 1}` : fieldLabels[part] ?? part).join(' › ');
+    const messages: Record<string, string> = {
+      FULTIMATOR_JSON_INVALID: 'O arquivo não contém um JSON válido. Confira o conteúdo e tente novamente.',
+      FULTIMATOR_JSON_DUPLICATE_KEY: 'O arquivo contém um campo repetido. Corrija o arquivo de origem e tente novamente.',
+      FULTIMATOR_JSON_TOO_DEEP: 'A estrutura do arquivo é complexa demais para importar.',
+      FULTIMATOR_JSON_TOO_LARGE: 'O arquivo excede o limite de tamanho permitido.',
+      FULTIMATOR_DATA_TYPE_UNSUPPORTED: 'O arquivo não contém uma ficha de personagem não jogador compatível.',
+      FULTIMATOR_FIELD_INVALID: `O campo ${field || 'informado'} contém um valor inválido. Revise o arquivo de origem.`,
+      FULTIMATOR_ENUM_UNKNOWN: `O campo ${field || 'informado'} contém uma opção não reconhecida. Revise o arquivo de origem.`,
+      FULTIMATOR_FIELD_REQUIRED: `O campo ${field || 'obrigatório'} está ausente. Revise o arquivo de origem.`,
+      FULTIMATOR_FIELD_CONFLICT: `Há informações incompatíveis no campo ${field || 'da ficha'}. Revise o arquivo de origem.`,
+      EXTERNAL_IMPORT_FILE_TOO_LARGE: 'O arquivo excede o limite de tamanho permitido.',
+    };
+    return messages[code] ?? 'Não foi possível ler este arquivo de importação. Revise o conteúdo e tente novamente.';
+  }
   if (/^[A-Z][A-Z0-9_]*(?::\s*\/[A-Za-z0-9_./-]+)?$/.test(message)) return `Validação do importador: ${message}.`;
   return errorMessage(reason, fallback);
 }

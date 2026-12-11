@@ -239,6 +239,10 @@
       "type": "string",
       "maxLength": 50000
     },
+    "traitSummary": {
+      "type": "string",
+      "maxLength": 255
+    },
     "sourceLocale": {
       "type": "string",
       "minLength": 2,

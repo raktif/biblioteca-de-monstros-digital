@@ -213,6 +213,7 @@ button:disabled { cursor: not-allowed; opacity: .5; }
 .monster-summary-copy small { color: #849087; font-size: 11px; }
 .monster-row-actions { display: flex; gap: 8px; }
 .monster-editor-overlay { position: fixed; z-index: 15; inset: 0; overflow: auto; background: #f6f7f5; }
+body:has(.monster-editor-overlay) { overflow: hidden; }
 .monster-editor { width: min(100%, 1100px); min-height: 100vh; margin: 0 auto; padding: 32px clamp(18px, 4vw, 54px) 56px; background: #fbfcfa; box-shadow: 0 0 40px #1d33220d; }
 .monster-editor-header { position: relative; display: flex; justify-content: space-between; gap: 20px; padding: 4px 50px 24px 0; border-bottom: 1px solid #e4e9e3; }
 .monster-editor-header h2 { margin: 0; color: #203b31; font-family: Georgia, serif; font-size: clamp(30px, 4vw, 42px); font-weight: 500; }
@@ -332,7 +333,7 @@ body:has(.monster-sheet-overlay) { overflow: hidden; }
 .treasure-popover td small { display:block; margin-top:.25rem; color:#637268; white-space:nowrap; }
 .monster-field small[id$="treasure-help"], .monster-field small[id*="treasure-help-"] { color:#718075; font-size:11px; font-weight:400; line-height:1.4; }
 .sheet-metadata { margin-top: 32px; padding-top: 14px; border-top: 1px solid #e2e8e0; color: #8b958e; font-size: 11px; }
-.image-viewer-backdrop { position: fixed; z-index: 30; inset: 0; overflow: auto; padding: 40px 24px; background: #101914ed; }
+.image-viewer-backdrop { position: fixed; z-index: 2000; inset: 0; overflow: auto; padding: 40px 24px; background: #101914ed; }
 .image-viewer { position: relative; display: grid; width: min(100%, 1300px); min-height: calc(100vh - 80px); margin: 0 auto; place-items: center; }
 .image-viewer .dialog-close { position: fixed; z-index: 1; top: 40px; right: 40px; color: #fff; background: #ffffff22; }
 .image-viewer img { display: block; width: auto; height: auto; max-width: 100%; object-fit: contain; }

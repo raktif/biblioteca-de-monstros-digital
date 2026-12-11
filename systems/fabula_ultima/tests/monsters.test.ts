@@ -91,13 +91,13 @@ describe('Fábula Última FU-1 contracts', () => {
 
   it('keeps catalog entries versioned and limits mechanics to values supplied by the directive', () => {
     expect(equipmentCatalog.catalogVersion).toBe(1);
-    expect(equipmentCatalog.items).toHaveLength(2);
-    expect(equipmentCatalog.items[0]).toMatchObject({
+    expect(equipmentCatalog.items).toHaveLength(32);
+    expect(equipmentCatalog.items.find(({ code }) => code === 'armor.brigandine.v1')).toMatchObject({
       code: 'armor.brigandine.v1', kind: 'armor', name: 'Brigantina', initiativeModifier: -2,
-      defense: { kind: 'fixed', value: 10 }, magicDefense: { kind: 'attribute', attribute: 'astucia' },
+      defense: { kind: 'fixed', value: 10 }, magicDefense: { kind: 'attribute', attribute: 'insight' },
     });
-    expect(equipmentCatalog.items[1]).toMatchObject({ code: 'basic.waraxe', kind: 'weapon', name: 'Waraxe' });
-    expect(equipmentCatalog.items[1]).not.toHaveProperty('damage');
+    expect(equipmentCatalog.items.find(({ code }) => code === 'basic.waraxe')).toMatchObject({ code: 'basic.waraxe', kind: 'weapon', name: 'Machado de guerra' });
+    expect(equipmentCatalog.items.find(({ code }) => code === 'basic.waraxe')).not.toHaveProperty('damage');
   });
 
   it('exports and imports portable v2 without losing system data or free text', () => {

@@ -56,6 +56,7 @@ export interface FabulaUltimaMonsterDomainV1 {
   notes: string;
   sources: Source[];
   description?: string;
+  traitSummary?: string;
   sourceLocale?: string;
   actions?: TextEntry[];
   /**

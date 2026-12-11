@@ -6,6 +6,15 @@ import { buildFabulaUltimaViewModel } from '../web/view-model';
 const monster = () => structuredClone(fixture) as FabulaUltimaMonsterDomainV1;
 
 describe('Fábula Ultima viewer presentation model', () => {
+  it('uses correctly accented Portuguese fallback labels', () => {
+    const document = monster();
+    document.species = 'unknown' as FabulaUltimaMonsterDomainV1['species'];
+    document.villain = { kind: 'unknown' as FabulaUltimaMonsterDomainV1['villain']['kind'] };
+    const model = buildFabulaUltimaViewModel(document);
+    expect(model.identity.species).toBe('Outra espécie');
+    expect(model.identity.villain).toBe('Outro tipo de vilão');
+  });
+
   it('orders attributes and affinities and keeps crisis separate from maximum HP', () => {
     const model = buildFabulaUltimaViewModel(monster());
     expect(model.attributes.map(({ label }) => label)).toEqual(['DES', 'AST', 'VIG', 'VON']);
@@ -20,10 +29,11 @@ describe('Fábula Ultima viewer presentation model', () => {
     document.description = '  ';
     document.notes = '';
     document.actions = [];
-    document.phases = [{ name: 'Fase única', trigger: null, changes: null, text: null }];
+    document.phases = [{ name: ' ', trigger: null, changes: null, text: null }];
     document.attacks[0]!.text = 'Efeito integral\nCom segunda linha.';
     const model = buildFabulaUltimaViewModel(document);
-    expect(model.sections.description).toBeNull();
+    expect(model.identity.description).toBeNull();
+    expect(model.identity.traitSummary).toBeNull();
     expect(model.sections.notes).toBeNull();
     expect(model.sections.actions).toBeNull();
     expect(model.sections.phases).toBeNull();
