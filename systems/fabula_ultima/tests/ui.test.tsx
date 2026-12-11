@@ -285,9 +285,9 @@ describe('Fábula Última FU-3 sheet interactions', () => {
   it('updates the shared sheet preview immediately when an attribute changes', () => {
     render(<FabulaUltimaEditor {...editorProps()} />);
     const preview = screen.getByLabelText('Prévia e orçamento da ficha');
-    expect(within(preview).getByText('PV máximo').parentElement?.textContent).toContain('50');
+    expect(within(preview).getByText('PV').parentElement?.textContent).toContain('50');
     fireEvent.click(within(screen.getByRole('group', { name: 'Vigor' })).getByRole('radio', { name: 'd10' }));
-    expect(within(preview).getByText('PV máximo').parentElement?.textContent).toContain('60');
+    expect(within(preview).getByText('PV').parentElement?.textContent).toContain('60');
   });
 
   it('keeps power budget inside the Powers section without inferring narrative costs', () => {
@@ -316,7 +316,7 @@ describe('Fábula Última FU-3 sheet interactions', () => {
     const onArchive = vi.fn();
     render(<FabulaUltimaViewer record={{ document: monster, imageDataUrl: null }} titleAccessory={null} onClose={vi.fn()} onEdit={onEdit} onArchive={onArchive} onTrash={vi.fn()} onExport={vi.fn()} />);
     expect(screen.getByRole('heading', { name: monster.name })).toBeTruthy();
-    expect(screen.getByText('PV máximo', { exact: true })).toBeTruthy();
+    expect(screen.getByText('PV', { exact: true })).toBeTruthy();
     expect(screen.getByText('Crise', { exact: true })).toBeTruthy();
     expect(screen.getByText('DEF efetiva', { exact: true })).toBeTruthy();
     const attack = screen.getAllByRole('listitem').find((item) => item.textContent?.includes('Punho de latão'));

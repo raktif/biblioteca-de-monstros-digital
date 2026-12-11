@@ -28,7 +28,7 @@ describe('Fábula Última Viewer P0.1 presentation', () => {
     expect(stat('AST')).toBe('d6');
     expect(stat('VIG')).toBe('d8');
     expect(stat('VON')).toBe('d8');
-    expect(stat('PV máximo')).toBe('50');
+    expect(stat('PV')).toBe('50');
     expect(stat('Crise')).toBe('25');
     expect(stat('PM máximo')).toBe('45');
     expect(stat('DEF efetiva')).toBe('10');
@@ -95,14 +95,18 @@ describe('Fábula Última Viewer P0.1 presentation', () => {
     expect(globalThis.document.body.textContent).not.toContain('/spells');
   });
 
-  it('renders nine affinity cells with permanent abbreviations and accessible full labels', () => {
+  it('uses the official Fabula Ultima glyph font for all nine damage affinities', () => {
     render(<FabulaUltimaViewer {...viewerProps()} />);
-    const affinityButtons = screen.getAllByRole('button').filter((button) => /^(Físico|Ar|Raio|Trevas|Terra|Fogo|Gelo|Luz|Veneno) — /.test(button.getAttribute('aria-label') ?? ''));
-    expect(affinityButtons).toHaveLength(9);
-    expect(affinityButtons.map((button) => button.getAttribute('aria-label')?.split(' — ')[0])).toEqual(['Físico', 'Ar', 'Raio', 'Trevas', 'Terra', 'Fogo', 'Gelo', 'Luz', 'Veneno']);
-    expect(affinityButtons.find((button) => button.getAttribute('aria-label') === 'Fogo — Vulnerável')?.textContent).toContain('VU');
-    expect(affinityButtons.find((button) => button.getAttribute('aria-label') === 'Veneno — Imune')?.textContent).toContain('IM');
-    expect(affinityButtons.find((button) => button.getAttribute('aria-label') === 'Ar — Neutro')?.textContent).toContain('·');
+    expect(document.querySelector('.fu-primary-stat-ribbon')?.children).toHaveLength(7);
+    expect(document.querySelectorAll('.fu-vitals-stat dt')).toHaveLength(2);
+    expect(document.querySelector('.fu-secondary-stat-ribbon')?.children).toHaveLength(2);
+    expect(document.querySelectorAll('.fu-secondary-stat')).toHaveLength(5);
+    expect(screen.queryByRole('heading', { name: 'Afinidades' })).toBeNull();
+    const affinities = screen.getAllByRole('button').filter((button) => /^(F\u00edsico|Ar|Raio|Trevas|Terra|Fogo|Gelo|Luz|Veneno) \u2014 /.test(button.getAttribute('aria-label') ?? ''));
+    expect(affinities).toHaveLength(9);
+    expect(affinities.map((button) => button.querySelector('.fu-affinity-icon')?.textContent)).toEqual(['p', 'a', 'b', 'd', 'e', 'f', 'i', 'l', 't']);
+    expect(affinities[0]?.querySelector('.fu-affinity-icon')?.getAttribute('aria-hidden')).toBe('true');
+    expect(affinities[0]?.getAttribute('title')).toBe('F\u00edsico \u2014 Neutro');
   });
 
   it('orders populated game sections and keeps full rule text while hiding empty sections', () => {
@@ -114,7 +118,8 @@ describe('Fábula Última Viewer P0.1 presentation', () => {
     render(<FabulaUltimaViewer {...viewerProps(document)} />);
 
     const sectionHeadings = screen.getAllByRole('heading', { level: 3 }).map((heading) => heading.textContent);
-    expect(sectionHeadings).toEqual(['Afinidades', 'Ataques', 'Feitiços', 'Outras ações', 'Poderes (1)', 'Equipamento', 'Notas', 'Referências', 'Fases']);
+    expect(sectionHeadings).toEqual(['Ataques', 'Feitiços', 'Outras ações', 'Poderes (1)', 'Equipamento', 'Notas', 'Referências', 'Fases']);
+    expect(screen.queryByRole('heading', { name: 'Afinidades' })).toBeNull();
     expect(globalThis.document.body.textContent).toContain('Efeito integral sem');
     expect(globalThis.document.body.textContent).toContain('O efeito integral continua');
     expect(screen.getByText('Ação descrita pela fonte.')).toBeTruthy();

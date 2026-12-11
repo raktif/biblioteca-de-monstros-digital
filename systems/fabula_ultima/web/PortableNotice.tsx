@@ -13,6 +13,8 @@ type Monster = FabulaUltimaMonsterDomainV1;
 type StructuredPower = { name: string; text: string | null; budgetCost: number };
 type EditorProps = SystemEditorProps<Monster> & { structuredPowerUsed?: number; structuredPowers?: readonly StructuredPower[]; structuredAttacks?: readonly Record<string, any>[]; structuredSpells?: readonly Record<string, any>[]; onStructuredPowerChange?(index: number, key: string, value: unknown): void; onStructuredPowerListChange?(sourceIndices: number[]): void; onPowerIncrementChange?(kind: 'hp' | 'mp', count: number): void; onStructuredAttackChange?(index: number, key: string, value: unknown): void; onStructuredSpellChange?(index: number, key: string, value: unknown): void; onStructuredListChange?(list: 'attacks' | 'spells', sourceIndices: number[]): void };
 type DisplayPower = { name: string; text: string | null; budgetCost: number };
+const affinityIconGlyphs = { physical: 'p', air: 'a', bolt: 'b', dark: 'd', earth: 'e', fire: 'f', ice: 'i', light: 'l', poison: 't' } as const;
+
 type ViewerProps = SystemViewerProps<Monster> & { previewMode?: boolean; structuredPowers?: readonly { budgetCost: number }[]; displayPowers?: readonly DisplayPower[]; structuredAttacks?: readonly Record<string, any>[]; structuredSpells?: readonly Record<string, any>[] };
 const labels = { might: 'Vigor', dexterity: 'Destreza', insight: 'Astúcia', will: 'Vontade', physical: 'Físico', air: 'Ar', bolt: 'Raio', dark: 'Trevas', earth: 'Terra', fire: 'Fogo', ice: 'Gelo', light: 'Luz', poison: 'Veneno' } as const;
 const catalogEntry = (code: string | null | undefined) => equipmentCatalog.items.find((item) => item.code === code);
@@ -303,31 +305,30 @@ export function FabulaUltimaViewer(props: ViewerProps) {
       {props.record.imageDataUrl && <button ref={portraitButton} type="button" className="monster-sheet-image fu-sheet-image" onClick={() => setImageOpen(true)} aria-label={`Ampliar imagem de ${document.name}`}><img src={props.record.imageDataUrl} alt={`Imagem de ${document.name}`} /><span>Ampliar imagem</span></button>}
       <div className="fu-sheet-introduction"><div className="fu-sheet-title-row"><h2 id="fu-monster-title" className="monster-title-with-favorite">{viewModel.identity.name}{props.titleAccessory}</h2><p>Nível {viewModel.identity.level} <span aria-hidden="true">◆</span> {viewModel.identity.species}</p></div><p className="fu-sheet-rank">{viewModel.identity.rank}{viewModel.identity.soldiersEquivalent ? ` (${viewModel.identity.soldiersEquivalent} em soldados)` : ''}{viewModel.identity.villain !== 'Nenhum' ? ` · Vilão ${viewModel.identity.villain}` : ''}</p>{viewModel.identity.traitSummary && <p className="fu-sheet-trait-summary"><strong>Traços:</strong> {viewModel.identity.traitSummary}</p>}{viewModel.identity.description && <p className="fu-sheet-description"><strong>Descrição:</strong> {viewModel.identity.description}</p>}{viewModel.sections.registeredTraits && <p className="fu-sheet-traits"><strong>Poderes registrados:</strong> {viewModel.sections.registeredTraits.map((trait) => trait.name).join(', ')}</p>}</div>
     </div>
-    <dl className="fu-primary-stat-ribbon" aria-label={`Atributos e estatísticas de ${viewModel.identity.name}`}>
+    <dl className="fu-primary-stat-ribbon" aria-label={'Atributos e estat\u00edsticas de ' + viewModel.identity.name}>
       {viewModel.attributes.map((attribute) => <div className="fu-primary-stat" key={attribute.key}><dt>{attribute.label}</dt><dd>d{attribute.die}</dd></div>)}
-      <div className="fu-primary-stat fu-hp-stat"><dt>PV máximo</dt><dd>{viewModel.statistics.hp ?? 'A revisar'}</dd></div>
-      <div className="fu-primary-stat fu-crisis-stat"><dt>Crise</dt><dd>{viewModel.statistics.crisis ?? 'A revisar'}</dd></div>
-      <div className="fu-primary-stat fu-mp-stat"><dt>PM máximo</dt><dd>{viewModel.statistics.mp ?? 'A revisar'}</dd></div>
+      <div className="fu-vitals-stat" role="group" aria-label={'Pontos de Vida m\u00e1ximos e Crise'}><dt>PV</dt><dd>{viewModel.statistics.hp ?? 'A revisar'}</dd><dt>Crise</dt><dd>{viewModel.statistics.crisis ?? 'A revisar'}</dd></div>
+      <div className="fu-primary-stat fu-mp-stat"><dt>{'PM m\u00e1ximo'}</dt><dd>{viewModel.statistics.mp ?? 'A revisar'}</dd></div>
       <div className="fu-primary-stat"><dt>Iniciativa</dt><dd>{viewModel.statistics.initiative ?? 'A revisar'}</dd></div>
-      <div className="fu-primary-stat"><dt>DEF efetiva</dt><dd>{viewModel.statistics.defense ?? 'A revisar'}</dd></div>
-      <div className="fu-primary-stat"><dt>DEF.M efetiva</dt><dd>{viewModel.statistics.magicDefense ?? 'A revisar'}</dd></div>
-      <div className="fu-primary-stat"><dt>Precisão</dt><dd>+{viewModel.statistics.precision}</dd></div>
-      <div className="fu-primary-stat"><dt>Magia</dt><dd>+{viewModel.statistics.magic}</dd></div>
-      <div className="fu-primary-stat"><dt>Bônus de dano</dt><dd>+{viewModel.statistics.damageBonus}</dd></div>
     </dl>
-    <section className="fu-affinity-section" aria-label="Afinidades de dano">
-      <h3>Afinidades</h3>
-      <div className="fu-affinity-strip">
-        {viewModel.affinities.map((affinity) => <div className={`fu-affinity-cell is-${affinity.state}`} key={affinity.key}>
-          <button type="button" aria-label={`${affinity.label} — ${affinity.stateLabel}`}>
-            <span className="fu-affinity-type" aria-hidden="true">{affinity.label.slice(0, 3).toLocaleUpperCase('pt-BR')}</span>
-            <span className="fu-affinity-code" aria-hidden="true">{affinity.code ?? '·'}</span>
-            <span className="fu-affinity-expanded" aria-hidden="true">{affinity.label} — {affinity.stateLabel}</span>
+    <div className="fu-secondary-stat-ribbon" aria-label={'Defesas, b\u00f4nus e afinidades'}>
+      <dl className="fu-secondary-stats">
+        <div className="fu-secondary-stat"><dt>DEF efetiva</dt><dd>{viewModel.statistics.defense ?? 'A revisar'}</dd></div>
+        <div className="fu-secondary-stat"><dt>DEF.M efetiva</dt><dd>{viewModel.statistics.magicDefense ?? 'A revisar'}</dd></div>
+        <div className="fu-secondary-stat"><dt>{'Precis\u00e3o'}</dt><dd>+{viewModel.statistics.precision}</dd></div>
+        <div className="fu-secondary-stat"><dt>Magia</dt><dd>+{viewModel.statistics.magic}</dd></div>
+        <div className="fu-secondary-stat"><dt>{'B\u00f4nus de dano'}</dt><dd>+{viewModel.statistics.damageBonus}</dd></div>
+      </dl>
+      <div className="fu-affinity-strip" role="group" aria-label="Afinidades de dano">
+        {viewModel.affinities.map((affinity) => <div className={`fu-affinity-cell fu-affinity-${affinity.key} is-${affinity.state}`} key={affinity.key}>
+          <button type="button" aria-label={affinity.label + ' \u2014 ' + affinity.stateLabel} title={affinity.label + ' \u2014 ' + affinity.stateLabel}>
+            <span className="fu-affinity-icon" aria-hidden="true">{affinityIconGlyphs[affinity.key]}</span>
+            <span className="fu-affinity-code" aria-hidden="true">{affinity.code ?? '\u00b7'}</span>
           </button>
         </div>)}
       </div>
-      {viewModel.sections.conditionImmunities.recorded.length > 0 && <p className="fu-condition-immunities"><strong>Imunidades a condições registradas:</strong> {viewModel.sections.conditionImmunities.recorded.map((item) => item.label).join(', ')}</p>}
-    </section>
+    </div>
+    {viewModel.sections.conditionImmunities.recorded.length > 0 && <p className="fu-condition-immunities"><strong>{'Imunidades a condi\u00e7\u00f5es registradas:'}</strong> {viewModel.sections.conditionImmunities.recorded.map((item) => item.label).join(', ')}</p>}
     {viewModel.sections.attacks && <section className="fu-rule-section"><h3>Ataques</h3><ul>{viewModel.sections.attacks.map((item, index) => <li className="fu-rule-row" key={`${item.name}-${index}`}><p><strong>{item.name || 'Ataque sem nome'}</strong><span className="fu-rule-meta"> · {item.range} · <strong>alvo:</strong> {item.target} · <strong>dano:</strong> {item.damageType}{item.condition ? <> · <strong>condição:</strong> {item.condition}</> : null}</span></p>{item.text && <RuleText text={item.text} />}</li>)}</ul></section>}
     {viewModel.sections.spells && <section className="fu-rule-section"><h3>Feitiços</h3><ul>{viewModel.sections.spells.map((item, index) => <li className="fu-rule-row" key={`${item.name}-${index}`}><p><strong>{item.name || 'Feitiço sem nome'}</strong><span className="fu-rule-meta"> · <strong>Custo:</strong> {item.cost}</span></p>{item.text && <RuleText text={item.text} />}</li>)}</ul></section>}
     {viewModel.sections.actions && <section className="fu-rule-section"><h3>Outras ações</h3><ul>{viewModel.sections.actions.map((item, index) => <li className="fu-rule-row" key={`${item.name}-${index}`}><p><strong>{item.name}</strong></p>{item.text && <p className="fu-rule-effect">{item.text}</p>}</li>)}</ul></section>}
