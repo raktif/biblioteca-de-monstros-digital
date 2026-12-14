@@ -290,7 +290,7 @@ export async function createMonster(libraryId: string, document: MonsterInput, i
     return { ...saved, validationNotices: validationNotices(sourceValidation), validationWarnings: validationWarnings(sourceValidation), validationInfos: validationInfos(sourceValidation) };
   }
   const library = resolveActiveBrowserLibrary(libraryId);
-  if (!library) throw { code: 'LIBRARY_NOT_FOUND', message: 'A biblioteca nao foi encontrada ou esta na lixeira.' };
+  if (!library) throw { code: 'LIBRARY_NOT_FOUND', message: 'A biblioteca não foi encontrada ou está na lixeira.' };
   if (library.systemCode !== document.systemCode) throw { code: 'MONSTER_SYSTEM_MISMATCH', message: 'O sistema da ficha precisa corresponder ao sistema da biblioteca.' };
   const { document: migrated, validation } = prepareBrowserWriteDocument(document, module);
   const now = new Date().toISOString();
@@ -303,7 +303,7 @@ export async function createMonster(libraryId: string, document: MonsterInput, i
 
 export async function updateMonster(id: string, document: MonsterInput, imageDataUrl: string | null, removeImage: boolean, expectedRowVersion: number, systems: SystemRegistry = registry): Promise<MonsterRecord> {
   if (removeImage && imageDataUrl !== null) {
-    throw { code: 'INVALID_IMAGE_OPERATION', message: 'Escolha uma imagem nova ou remova a imagem atual, mas n??o fa??a as duas a????es juntas.' };
+    throw { code: 'INVALID_IMAGE_OPERATION', message: 'Escolha uma imagem nova ou remova a imagem atual, mas não faça as duas ações juntas.' };
   }
   if (isTauri()) {
     const module = await systems.load(document.systemCode);
@@ -314,11 +314,11 @@ export async function updateMonster(id: string, document: MonsterInput, imageDat
   }
   const initialItems = readBrowserMonsters();
   const initial = initialItems.find((item) => item.document.id === id && item.document.status !== 'trashed');
-  if (!initial) throw { code: 'MONSTER_NOT_FOUND', message: 'Monstro n??o encontrado.' };
+  if (!initial) throw { code: 'MONSTER_NOT_FOUND', message: 'Monstro não encontrado.' };
   if ((initial.document.rowVersion ?? 1) !== expectedRowVersion) throw { code: 'CONFLICT_ROW_VERSION', message: 'A ficha foi alterada. Recarregue e tente novamente.' };
-  if (document.systemCode !== initial.document.systemCode) throw { code: 'MONSTER_SYSTEM_MISMATCH', message: 'O sistema da ficha n??o pode ser alterado.' };
+  if (document.systemCode !== initial.document.systemCode) throw { code: 'MONSTER_SYSTEM_MISMATCH', message: 'O sistema da ficha não pode ser alterado.' };
   const initialLibrary = resolveActiveBrowserLibrary(initial.document.libraryId);
-  if (!initialLibrary) throw { code: 'LIBRARY_NOT_FOUND', message: 'A biblioteca n??o foi encontrada ou est?? na lixeira.' };
+  if (!initialLibrary) throw { code: 'LIBRARY_NOT_FOUND', message: 'A biblioteca não foi encontrada ou está na lixeira.' };
   if (initialLibrary.systemCode !== initial.document.systemCode) throw { code: 'MONSTER_SYSTEM_MISMATCH', message: 'O sistema da ficha precisa corresponder ao sistema da biblioteca.' };
   const module = await systems.load(initial.document.systemCode);
 

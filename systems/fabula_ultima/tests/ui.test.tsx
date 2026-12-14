@@ -37,7 +37,7 @@ describe('Fábula Última FU-3 sheet interactions', () => {
     document.traits = [];
     document.legacyTraits = [];
     document.powers = [
-      { name: 'Mais Pontos de Vida', text: '+10 PV mÃ¡ximos.', budgetCost: 1 },
+      { name: 'Mais Pontos de Vida', text: '+10 PV máximos.', budgetCost: 1 },
       { name: 'Escudo arcano', text: 'Reduz o dano recebido.', budgetCost: 2 },
     ];
     const callbacks = { onClose: vi.fn(), onEdit: vi.fn(), onArchive: vi.fn(), onTrash: vi.fn(), onExport: vi.fn() };
@@ -45,7 +45,7 @@ describe('Fábula Última FU-3 sheet interactions', () => {
     expect(screen.getByRole('heading', { name: 'Poderes (2)' })).toBeTruthy();
     expect(screen.getByText('Mais Pontos de Vida (1)')).toBeTruthy();
     expect(screen.getByText('Escudo arcano (2)')).toBeTruthy();
-    expect(screen.queryByText(/Custo do orÃ§amento/)).toBeNull();
+    expect(screen.queryByText(/Custo do orçamento/)).toBeNull();
 
     unmount();
     render(<systemModule.Editor initial={document} initialImage={null} saving={false} serverError="" onCancel={vi.fn()} onSave={vi.fn()} />);

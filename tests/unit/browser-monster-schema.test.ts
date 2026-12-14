@@ -234,7 +234,10 @@ describe('browser updateMonster schema migration', () => {
       true,
       current.rowVersion ?? 1,
       registry,
-    )).rejects.toMatchObject({ code: 'INVALID_IMAGE_OPERATION' });
+    )).rejects.toMatchObject({
+      code: 'INVALID_IMAGE_OPERATION',
+      message: 'Escolha uma imagem nova ou remova a imagem atual, mas não faça as duas ações juntas.',
+    });
 
     expect(localStorage.getItem('bmd.stage3.monsters')).toBe(before);
     const unchanged = await getMonster(current.id);
