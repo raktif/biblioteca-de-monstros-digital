@@ -28,3 +28,11 @@ Snapshots ficam em `data/library.db.backup-before-migration-vX-to-vY-<uuid>/`. C
 - Falhas deixam evidência recuperável antes da atualização e não elevam silenciosamente o schema.
 - A inclusão de uma versão de schema exige atualizar schemas, migrador e fixtures de transição do módulo.
 
+## Apêndice: Fábula Última v2
+
+O schema v2 separa `traits` (traços típicos) de `powers` adquiridos. A migração v1→v2 não tenta classificar os antigos `traits`: copia-os integralmente para `legacyTraits`, deixa as novas listas `traits` e `powers` vazias e cria apenas campos mecânicos explicitamente nulos para ataques e feitiços. O texto legado continua intacto.
+
+Ataques v2 armazenam par de atributos do teste, modificador, alvo, fórmula de dano e efeito em campos independentes; feitiços armazenam atributo do teste, alvo, duração, tipo de dano e efeito. Campos não informados permanecem nulos. A fórmula é texto livre neutro, sem parser ou semântica implícita. `powers[].budgetCost` é inteiro positivo; o total usado só é somado desses custos estruturados. Fórmulas e texto livres de versões antigas não entram no cálculo.
+
+O importador do Fultimator segue sem criar feitiços a partir do JSON externo. Os valores de origem não mapeados continuam em `sourceMetadata.unmapped` e os dados ambíguos legados são apresentados para revisão. O gerador aceita fixtures distintas por versão para manter os exemplos históricos imutáveis.
+

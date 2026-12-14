@@ -1,0 +1,117 @@
+{
+  "traits": "Shrouded, misshapen, cruel, deceptive",
+  "special": [
+    {
+      "name": "Pyrophobia",
+      "effect": "After the Scion Of Darkness takes ****fire**** damage, it suffers ****shaken****."
+    }
+  ],
+  "description": "A conjuror twisted by pacts made with dark powers, granting him power over the shadows.",
+  "imgurl": "",
+  "lvl": 50,
+  "attributes": {
+    "dexterity": 10,
+    "will": 8,
+    "might": 8,
+    "insight": 10
+  },
+  "weaponattacks": [
+    {
+      "extraDamage": false,
+      "name": "Cursed Blade",
+      "type": "dark",
+      "weapon": {
+        "range": "melee",
+        "type": "physical",
+        "martial": true,
+        "name": "Bronze Sword",
+        "att1": "dexterity",
+        "category": "Sword",
+        "damage": 6,
+        "prec": 1,
+        "cost": 200,
+        "att2": "might",
+        "hands": 1
+      },
+      "special": [
+        "Targets hit by this attack ****cannot recover Hit Points**** until the end of their next turn."
+      ]
+    }
+  ],
+  "tags": [],
+  "species": "Monster",
+  "spells": [
+    {
+      "name": "Wave Of Terror",
+      "attr2": "dexterity",
+      "damagetype": "physical",
+      "type": "",
+      "range": "melee",
+      "duration": "Instantaneous",
+      "itemType": "spell",
+      "effect": "All enemies present on the scene that can see the Scion Of Darkness can see suffer ****shaken****. If an enemy is already suffering from ****shaken****, that enemy loses 20 Hit Points instead.",
+      "special": [],
+      "attr1": "dexterity",
+      "target": "Special",
+      "mp": "20"
+    },
+    {
+      "type": "offensive",
+      "itemType": "spell",
+      "duration": "Instantaneous",
+      "name": "Void Lance",
+      "attr1": "might",
+      "target": "One creature",
+      "special": [],
+      "damagetype": "physical",
+      "attr2": "will",
+      "effect": "The target suffers ****[HR+30] dark**** damage. ****Opportunity****: this damage ignores Resistances and Immunities.",
+      "range": "melee",
+      "mp": "20"
+    },
+    {
+      "target": "One creature",
+      "attr1": "might",
+      "name": "Weight Of Despair",
+      "type": "offensive",
+      "effect": "If the target is in ****Crisis****, they perform 1 fewer action during their next turn (minimum 0 actions). Otherwise, the target loses Hit Points equal to their level.",
+      "special": [],
+      "attr2": "will",
+      "mp": "20",
+      "duration": "Instantaneous",
+      "itemType": "spell",
+      "range": "melee",
+      "damagetype": "physical"
+    }
+  ],
+  "attacks": [],
+  "actions": [
+    {
+      "name": "Blade Of Damocles",
+      "effect": "The Scion Of Darkness spends 20 Mind Points to deal 50 ****dark**** damage to a random creature present on the scene that is suffering from ****shaken**** (possibly itself). The Scion Of Darkness may only use this action on its last turn during an ****even**** round, and damage dealt this way cannot reduce a creature below 1 Hit Point."
+    }
+  ],
+  "language": "en",
+  "raregear": [],
+  "immunities": {
+    "poisoned": true,
+    "shaken": true,
+    "enraged": true
+  },
+  "rank": "champion3",
+  "affinities": {
+    "poison": "im",
+    "light": "vu",
+    "dark": "im"
+  },
+  "villain": "major",
+  "extra": {
+    "magic": true,
+    "statusImmunity": 2,
+    "mDef": 4,
+    "mp": "010",
+    "def": 2
+  },
+  "name": "Scion Of Darkness",
+  "dataType": "npc"
+}

@@ -11,6 +11,7 @@ import {
 } from '../infrastructure/monsters';
 import { MonsterBrowser } from './MonsterBrowser';
 import { PortableImportWizard } from './PortableImportWizard';
+import { ExternalImportWizard } from './ExternalImportWizard';
 import { CoverCropEditor } from './CoverCropEditor';
 import type { ImportReport } from '../infrastructure/portable';
 import { exportLibrary, exportMonster, type ExportProgress } from '../portable/package-export';
@@ -57,12 +58,18 @@ function App({ systems = registeredSystems }: { systems?: readonly RegisteredSys
   const [recoveryFailure, setRecoveryFailure] = useState<RuntimeInfo['projectionFailure']>(null);
   const [backupOpening, setBackupOpening] = useState(false);
   const [error, setError] = useState('');
-  const [notice, setNotice] = useState('');
+  const [notice, setNoticeMessage] = useState('');
+  const [noticeWarnings, setNoticeWarnings] = useState<string[]>([]);
+  function setNotice(message: string, warnings: string[] = []) {
+    setNoticeMessage(message);
+    setNoticeWarnings(warnings);
+  }
   const [deleteName, setDeleteName] = useState('');
   const [pendingClose, setPendingClose] = useState(false);
   const [cropEditorOpen, setCropEditorOpen] = useState(false);
   const [cropAspectRatio, setCropAspectRatio] = useState(5);
   const [portableImportMode, setPortableImportMode] = useState<PortableImportMode | null>(null);
+  const [externalImportOpen, setExternalImportOpen] = useState(false);
   const [exportProgress, setExportProgress] = useState<ExportProgress | null>(null);
   const monsterListRequest = useRef(0);
   const exportAbortController = useRef<AbortController | null>(null);
@@ -266,7 +273,7 @@ function App({ systems = registeredSystems }: { systems?: readonly RegisteredSys
         : await createMonster(selected.id, document, imageDataUrl, systemRegistry);
       setMonsterEditor(false); setMonsterDraft(null); setMonsterRecord(saved); setMonsterStatusView(saved.document.status);
       await refreshMonsterRows(selected.id, saved.document.status);
-      setNotice(monsterEditor ? 'Ficha atualizada.' : 'Monstro cadastrado.');
+      setNotice(monsterEditor ? 'Ficha atualizada.' : 'Monstro cadastrado.', saved.validationNotices ?? []);
       await refresh();
     } catch (reason) { setMonsterError(errorMessage(reason)); }
     finally { setMonsterSaving(false); }
@@ -303,7 +310,7 @@ function App({ systems = registeredSystems }: { systems?: readonly RegisteredSys
 
   async function completePortableImport(report: ImportReport) {
     setPortableImportMode(null);
-    setNotice(`${report.importedMonsterCount} monstro(s) importado(s)${report.renamedMonsterCount ? `; ${report.renamedMonsterCount} recebeu(ram) nome ajustado` : ''}.`);
+    setNotice(`${report.importedMonsterCount} monstro(s) importado(s)${report.renamedMonsterCount ? `; ${report.renamedMonsterCount} recebeu(ram) nome ajustado` : ''}.`, [...report.warnings, ...(report.infos ?? [])]);
     await refresh();
     if (report.createdLibraryId) {
       const importedLibrary = (await listLibraries()).find((library) => library.id === report.createdLibraryId);
@@ -311,6 +318,13 @@ function App({ systems = registeredSystems }: { systems?: readonly RegisteredSys
     } else if (selected && report.targetLibraryId === selected.id) {
       await refreshMonsterRows(selected.id, monsterStatusView);
     }
+  }
+
+  async function completeExternalImport(report: { importedMonsterCount: number; warnings: string[]; infos: string[] }) {
+    setExternalImportOpen(false);
+    setNotice(`${report.importedMonsterCount} monstro(s) importado(s) do JSON externo.`, [...report.warnings, ...report.infos]);
+    if (selected) await refreshMonsterRows(selected.id, monsterStatusView);
+    await refresh();
   }
 
   async function exportSelectedLibrary() {
@@ -362,7 +376,7 @@ function App({ systems = registeredSystems }: { systems?: readonly RegisteredSys
     <main className="main-content">
       <header className="topbar"><span>BESTIÁRIO · {page === 'trash' ? 'LIXEIRA' : page === 'detail' ? 'BIBLIOTECA' : 'COLEÇÃO'}</span><button type="button" className="color-mode-toggle" role="switch" aria-checked={colorMode === 'night'} aria-label={`Modo ${colorMode === 'night' ? 'noturno' : 'diurno'} ativo. Alternar para modo ${colorMode === 'night' ? 'diurno' : 'noturno'}`} title={`Alternar para modo ${colorMode === 'night' ? 'diurno' : 'noturno'}`} onClick={toggleColorMode}><span className="color-mode-icon sun-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.7"/><path d="M12 2v2.1m0 15.8V22M4.93 4.93l1.49 1.49m11.16 11.16 1.49 1.49M2 12h2.1m15.8 0H22M4.93 19.07l1.49-1.49M17.58 6.42l1.49-1.49"/></svg></span><span className="color-mode-track" aria-hidden="true"><span className="color-mode-thumb" /></span><span className="color-mode-icon moon-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M20.3 15.2A8.4 8.4 0 0 1 8.8 3.7 8.5 8.5 0 1 0 20.3 15.2Z"/></svg></span></button></header>
       {error && !editing && <div className="alert" role="alert">{error}<button onClick={() => setError('')} aria-label="Fechar">×</button></div>}
-      {notice && <div className="notice" role="status">{notice}<button onClick={() => setNotice('')} aria-label="Fechar">×</button></div>}
+      {notice && <div className="notice" role="status"><span>{notice}</span>{noticeWarnings.length > 0 && <ul aria-label="Avisos e informações da operação">{noticeWarnings.map((message, index) => <li key={`${index}-${message}`}>{message}</li>)}</ul>}<button onClick={() => setNotice('')} aria-label="Fechar">×</button></div>}
 
       {page === 'libraries' && !selected && <section className="page-section">
         <div className="page-heading"><div><p className="kicker">SEU ACERVO</p><h1>Bibliotecas</h1><p className="subtitle">Organize seus monstros por sistema e campanha.</p></div><div className="page-heading-actions"><button className="secondary-button portable-action" disabled={readOnly} onClick={() => setPortableImportMode('library')}><span aria-hidden="true">↧</span> Importar biblioteca</button><button className="primary-button" disabled={readOnly} onClick={beginCreate}>＋ <span>Nova biblioteca</span></button></div></div>
@@ -375,7 +389,7 @@ function App({ systems = registeredSystems }: { systems?: readonly RegisteredSys
       {page === 'detail' && selected && <section className="page-section">
         <button className="back-link" onClick={() => { monsterListRequest.current++; setMonsterRows([]); setSelected(null); setPage('libraries'); }}>← Voltar às bibliotecas</button>
         <div className="detail-banner">{selected.imageDataUrl ? <img src={selected.imageDataUrl} alt="" style={{ objectPosition: `${selected.cropX}% ${selected.cropY}%` }} /> : <span aria-hidden="true">♧</span>}{selected.imageDataUrl && <button type="button" className="edit-cover-crop" disabled={readOnly || selectedSystemUnavailable} aria-label="Editar recorte da capa" title="Editar recorte da capa" onClick={(event) => { const banner = event.currentTarget.parentElement?.getBoundingClientRect(); if (banner?.height) setCropAspectRatio(banner.width / banner.height); setCropEditorOpen(true); }}>✎</button>}</div>
-        <div className="detail-heading"><div><span className="system-label">{selected.systemName}</span><h1>{selected.name}</h1><p className="subtitle">{selected.activeMonsterCount} monstros ativos · {selected.totalMonsterCount} no total</p></div><div className="detail-actions"><button className="secondary-button portable-action" disabled={readOnly || selectedSystemUnavailable} onClick={() => setPortableImportMode('monster')}><span aria-hidden="true">↧</span> Importar monstro</button><button className="secondary-button portable-action" disabled={selectedSystemUnavailable} onClick={() => void exportSelectedLibrary()}><span aria-hidden="true">↥</span> Exportar biblioteca</button><button className="secondary-button" disabled={readOnly || selectedSystemUnavailable} onClick={() => beginEdit(selected)}>Editar biblioteca</button><button className="danger-button" disabled={readOnly || selectedSystemUnavailable} onClick={() => void removeLibrary(selected)}>Remover</button></div></div>
+        <div className="detail-heading"><div><span className="system-label">{selected.systemName}</span><h1>{selected.name}</h1><p className="subtitle">{selected.activeMonsterCount} monstros ativos · {selected.totalMonsterCount} no total</p></div><div className="detail-actions"><button className="secondary-button portable-action" disabled={readOnly || selectedSystemUnavailable} onClick={() => setPortableImportMode('monster')}><span aria-hidden="true">↧</span> Importar monstro (ZIP da BMD)</button>{systemModule?.externalImporters?.map((importer) => <button key={importer.descriptor.id} className="secondary-button portable-action" disabled={readOnly || selectedSystemUnavailable} onClick={() => setExternalImportOpen(true)}><span aria-hidden="true">???</span> {importer.descriptor.displayName}</button>)}<button className="secondary-button portable-action" disabled={selectedSystemUnavailable} onClick={() => void exportSelectedLibrary()}><span aria-hidden="true">↥</span> Exportar biblioteca</button><button className="secondary-button" disabled={readOnly || selectedSystemUnavailable} onClick={() => beginEdit(selected)}>Editar biblioteca</button><button className="danger-button" disabled={readOnly || selectedSystemUnavailable} onClick={() => void removeLibrary(selected)}>Remover</button></div></div>
         {selectedSystemUnavailable ? <div className="empty-state compact" role="status"><h2>Sistema indisponível nesta versão</h2><p>Esta biblioteca e suas fichas permanecem preservadas, mas não podem ser visualizadas ou alteradas sem o módulo compatível. Instale uma versão que inclua <strong>{selected.systemName}</strong> para acessar os dados. As demais bibliotecas continuam disponíveis.</p></div> : <>
         <div className="monster-list-header"><div className="monster-list-tabs" role="tablist" aria-label="Estado dos monstros">{(['active','archived','trashed'] as const).map((status) => <button key={status} role="tab" aria-selected={monsterStatusView === status} className={monsterStatusView === status ? 'monster-list-tab selected' : 'monster-list-tab'} onClick={async () => { setMonsterStatusView(status); setMonsterRecord(null); try { await refreshMonsterRows(selected.id, status); } catch (reason) { setError(errorMessage(reason)); } }}>{status === 'active' ? 'Ativos' : status === 'archived' ? 'Arquivados' : 'Lixeira'}</button>)}</div><div className="monster-header-actions">{monsterStatusView === 'active' && systemModule && <button className="primary-button" onClick={() => void beginCreateMonster()}>＋ Novo monstro</button>}</div></div>
         <MonsterBrowser libraryId={selected.id} facets={systemModule?.facets ?? []} rows={monsterRows} total={monsterTotal} onQueryChange={queryMonsterRows} status={monsterStatusView} favoriteIds={favoriteMonsterIds} onToggleFavorite={(item) => void toggleFavoriteMonster(item.id)} onOpen={(item) => void openMonster(item)} onRestore={(item) => void restoreTrashedMonster(item)} onDelete={(item) => { setMonsterDelete(item); setMonsterDeleteName(''); }} onRemove={(item) => void trashMonster(item)} onExport={(item) => void exportMonsterById(item.id, item.name)} />
@@ -406,12 +420,13 @@ function App({ systems = registeredSystems }: { systems?: readonly RegisteredSys
     {pendingClose && <div className="modal-backdrop"><section className="dialog small-dialog" role="alertdialog" aria-modal="true" aria-labelledby="unsaved-title"><h2 id="unsaved-title">Alterações não salvas</h2><p>Deseja salvar as alterações antes de sair?</p><div className="dialog-actions"><button className="secondary-button" onClick={() => void closeEditor('continue')}>Continuar editando</button><button className="danger-button" onClick={() => void closeEditor('discard')}>Descartar</button><button className="primary-button" onClick={() => void closeEditor('save')}>Salvar</button></div></section></div>}
 
     {portableImportMode && <div className="modal-backdrop"><PortableImportWizard mode={portableImportMode} targetLibraryId={portableImportMode === 'monster' ? selected?.id : undefined} onCancel={() => setPortableImportMode(null)} onCompleted={completePortableImport} /></div>}
+    {externalImportOpen && selected && <div className="modal-backdrop"><ExternalImportWizard registry={systemRegistry} targetLibraryId={selected.id} targetSystemCode={selected.systemCode} onCancel={() => setExternalImportOpen(false)} onCompleted={completeExternalImport} /></div>}
     {exportProgress && <OperationProgressDialog operation="exportação" currentMonsterName={exportProgress.currentMonsterName} completed={exportProgress.completed} total={exportProgress.total} message={exportProgress.message} partIndex={exportProgress.partIndex} partCount={exportProgress.partCount} elapsedMs={exportProgress.elapsedMs} estimatedBytes={exportProgress.estimatedBytes} savedBytes={exportProgress.savedBytes} peakHeapUsedBytes={exportProgress.peakHeapUsedBytes} onCancel={exportAbortController.current ? () => exportAbortController.current?.abort() : undefined} />}
     {cropEditorOpen && selected?.imageDataUrl && <CoverCropEditor image={selected.imageDataUrl} aspectRatio={cropAspectRatio} cropX={selected.cropX} cropY={selected.cropY} onCancel={() => setCropEditorOpen(false)} onSave={saveCoverCrop} />}
 
     {page === 'trash' && selected && <div className="modal-backdrop"><section className="dialog small-dialog" role="alertdialog" aria-modal="true" aria-labelledby="delete-title"><button className="dialog-close" onClick={() => setSelected(null)} aria-label="Fechar">×</button><p className="kicker">AÇÃO IRREVERSÍVEL</p><h2 id="delete-title">Excluir biblioteca?</h2><p>Imagens e dados de <strong>{selected.name}</strong> serão removidos definitivamente. Digite o nome exato para confirmar.</p><label>Nome da biblioteca<input autoFocus value={deleteName} onChange={(event) => setDeleteName(event.target.value)} /></label>{error && <p className="form-error" role="alert">{error}</p>}<div className="dialog-actions"><button className="secondary-button" onClick={() => { setSelected(null); setError(''); }}>Cancelar</button><button className="danger-button" disabled={deleteName !== selected.name || busy} onClick={() => void permanentlyDelete(selected)}>Excluir definitivamente</button></div></section></div>}
-    {monsterRecord && SystemViewer && <SystemViewer record={{ document: monsterRecord.document as CoreMonsterDocument, imageDataUrl: monsterRecord.imageDataUrl }} titleAccessory={<FavoriteStar favorite={favoriteMonsterIds.includes(monsterRecord.document.id)} onToggle={() => toggleFavoriteMonster(monsterRecord.document.id)} label={monsterRecord.document.name} />} onClose={() => setMonsterRecord(null)} onEdit={() => { setMonsterError(''); setMonsterDraft(null); setMonsterEditor(monsterRecord); }} onArchive={(archived) => void archiveMonster(archived)} onTrash={() => { const item = monsterRows.find((row) => row.id === monsterRecord.document.id); if (item) void trashMonster(item); }} onExport={() => void exportMonsterById(monsterRecord.document.id, monsterRecord.document.name)} />}
-    {monsterEditor !== false && selected && SystemEditor && <SystemEditor key={monsterEditor?.document.id ?? `new-${selected.id}`} initial={(monsterEditor?.document ?? monsterDraft ?? undefined) as CoreMonsterDocument | undefined} initialImage={monsterEditor?.imageDataUrl ?? null} saving={monsterSaving} serverError={monsterError} onCancel={() => { setMonsterEditor(false); setMonsterDraft(null); setMonsterError(''); }} onSave={(document, imageDataUrl, removeImage) => saveMonster(document as MonsterDocument, imageDataUrl, removeImage)} />}
+    {monsterRecord && SystemViewer && <div className="monster-sheet-overlay"><SystemViewer record={{ document: monsterRecord.document as CoreMonsterDocument, imageDataUrl: monsterRecord.imageDataUrl }} titleAccessory={<FavoriteStar favorite={favoriteMonsterIds.includes(monsterRecord.document.id)} onToggle={() => toggleFavoriteMonster(monsterRecord.document.id)} label={monsterRecord.document.name} />} onClose={() => setMonsterRecord(null)} onEdit={() => { setMonsterError(''); setMonsterDraft(null); setMonsterEditor(monsterRecord); }} onArchive={(archived) => void archiveMonster(archived)} onTrash={() => { const item = monsterRows.find((row) => row.id === monsterRecord.document.id); if (item) void trashMonster(item); }} onExport={() => void exportMonsterById(monsterRecord.document.id, monsterRecord.document.name)} /></div>}
+    {monsterEditor !== false && selected && SystemEditor && <div className="monster-editor-overlay"><section className="monster-editor" role="dialog" aria-modal="true" aria-label={monsterEditor ? 'Editar monstro' : 'Novo monstro'}><SystemEditor key={monsterEditor?.document.id ?? `new-${selected.id}`} initial={(monsterEditor?.document ?? monsterDraft ?? undefined) as CoreMonsterDocument | undefined} initialImage={monsterEditor?.imageDataUrl ?? null} saving={monsterSaving} serverError={monsterError} onCancel={() => { setMonsterEditor(false); setMonsterDraft(null); setMonsterError(''); }} onSave={(document, imageDataUrl, removeImage) => saveMonster(document as MonsterDocument, imageDataUrl, removeImage)} /></section></div>}
     {monsterDelete && <div className="modal-backdrop"><section className="dialog small-dialog" role="alertdialog" aria-modal="true" aria-labelledby="monster-delete-title"><button className="dialog-close" onClick={() => setMonsterDelete(null)} aria-label="Fechar">×</button><p className="kicker">AÇÃO IRREVERSÍVEL</p><h2 id="monster-delete-title">Excluir monstro?</h2><p>Os dados e a imagem de <strong>{monsterDelete.name}</strong> serão removidos definitivamente. Digite o nome exato para confirmar.</p><label>Nome do monstro<input autoFocus value={monsterDeleteName} onChange={(event) => setMonsterDeleteName(event.target.value)} /></label><div className="dialog-actions"><button className="secondary-button" onClick={() => setMonsterDelete(null)}>Cancelar</button><button className="danger-button" disabled={monsterDeleteName !== monsterDelete.name} onClick={() => void permanentlyDeleteMonster(monsterDelete)}>Excluir definitivamente</button></div></section></div>}
   </div>;
 }

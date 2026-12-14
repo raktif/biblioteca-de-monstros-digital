@@ -1,0 +1,72 @@
+{
+  "language": "en",
+  "description": "An ancient evil awakened from millennia of slumber.",
+  "spells": [
+    {
+      "attr1": "dexterity",
+      "attr2": "dexterity",
+      "range": "melee",
+      "type": "",
+      "name": "Crawling Chaos",
+      "damagetype": "physical",
+      "itemType": "spell",
+      "special": []
+    }
+  ],
+  "special": [
+    {
+      "name": "Protean Aegis",
+      "effect": "After The Forgotten loses Hit Points due to damage,  if that damage had a type,  The Forgotten gains ****Immunity**** to that damage type until this Skill is triggered ****two**** more times."
+    },
+    {
+      "effect": "As long as The Forgotten is present on the scene, creatures cannot be targeted by ****melee**** attacks during ****odd**** rounds and cannot be targeted by ****ranged**** attacks during ****even**** rounds.",
+      "name": "Alien Geometries"
+    }
+  ],
+  "attacks": [
+    {
+      "type": "dark",
+      "extraDamage": false,
+      "name": "Momentary Glance",
+      "attr2": "will",
+      "attr1": "insight",
+      "itemType": "basic",
+      "special": [
+        "This attack targets Magic Defense."
+      ],
+      "range": "distance"
+    },
+    {
+      "name": "Loathsome Talons",
+      "type": "poison",
+      "itemType": "basic",
+      "attr2": "dexterity",
+      "special": [
+        "Damage dealt by this attack ignores Resistances."
+      ],
+      "attr1": "might",
+      "range": "melee"
+    }
+  ],
+  "name": "The Forgotten",
+  "immunities": {},
+  "tags": [
+    {
+      "name": "UNFINISHED"
+    }
+  ],
+  "species": "Monster",
+  "affinities": {},
+  "imgurl": "",
+  "attributes": {
+    "will": 8,
+    "dexterity": 8,
+    "might": 8,
+    "insight": 8
+  },
+  "lvl": 60,
+  "traits": "Ancient, unknowable, ",
+  "rank": "champion3",
+  "villain": "supreme",
+  "dataType": "npc"
+}

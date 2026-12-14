@@ -7,22 +7,32 @@ import { resolveImportedName } from './name-collision';
 import { assertPortableLibrary, assertPortableManifest } from './validation';
 import type { PortableLibrary, PortableLibraryV2, PortableManifest, PortableMonsterEnvelope, PortableMonsterEnvelopeV2 } from './types';
 import { SystemRegistry } from '../core/systems/registry';
+import { isValidationBlocking, validationInfos, validationWarnings } from '../core/systems/validation';
 import { registeredSystems } from '../generated/system-registry';
 import type { RpgSystemModule } from '../core/systems/system-module';
 import { invoke, isTauri } from '@tauri-apps/api/core';
 import { parseStrictJson } from './strict-json';
 import { inspectZipDirectory } from './zip-directory';
 
-type PackageMonster = { envelope: PortableMonsterEnvelope | PortableMonsterEnvelopeV2; sourceName: string; finalName: string; status: 'active' | 'archived'; imageDataUrl: string | null };
-type ImportPlan = { manifest: PortableManifest; library: PortableLibrary | PortableLibraryV2 | null; monsters: PackageMonster[]; files: Map<string, Uint8Array>; finalLibraryName: string | null; module: RpgSystemModule };
+type PackageMonster = { envelope: PortableMonsterEnvelope | PortableMonsterEnvelopeV2; entryPath: string; sourceName: string; finalName: string; status: 'active' | 'archived'; imageDataUrl: string | null };
+type ImportPlan = { manifest: PortableManifest; library: PortableLibrary | PortableLibraryV2 | null; monsters: PackageMonster[]; files: Map<string, Uint8Array>; finalLibraryName: string | null; module: RpgSystemModule; registry: SystemRegistry; warnings: string[]; infos: string[] };
 
 const plans = new Map<string, ImportPlan>();
 const registry = new SystemRegistry(registeredSystems);
 
+function uniqueWarnings(warnings: string[]): string[] {
+  const seen = new Set<string>();
+  return warnings.filter((warning) => {
+    if (seen.has(warning)) return false;
+    seen.add(warning);
+    return true;
+  });
+}
+
 export function importPortableMonster(envelope: PortableMonsterEnvelope | PortableMonsterEnvelopeV2, module: RpgSystemModule, context: Parameters<RpgSystemModule['portable']['importMonster']>[1]) {
   const formatVersion = 'formatVersion' in envelope ? envelope.formatVersion : 1;
   const validation = module.portable.validatePortable(envelope, formatVersion);
-  if (!validation.valid) throw new Error(`PACKAGE_MONSTER_INVALID: ${validation.issues.map((issue) => issue.path).join(',')}`);
+  if (isValidationBlocking(validation)) throw new Error(`PACKAGE_MONSTER_INVALID: ${validation.issues.map((issue) => issue.path).join(',')}`);
   return module.portable.importMonster(envelope, context);
 }
 
@@ -226,6 +236,8 @@ export async function inspectPortableFile(file: File, targetLibraryId?: string, 
 
   let library: PortableLibrary | PortableLibraryV2 | null = null;
   const monsters: PackageMonster[] = [];
+  const warnings: string[] = [];
+  const infos: string[] = [];
   if (typedManifest.packageKind === 'library') {
     const libraryEntry = typedManifest.files.find((entry) => entry.role === 'library-data');
     if (!libraryEntry) throw new Error('O pacote não contém os dados da biblioteca.');
@@ -246,11 +258,13 @@ export async function inspectPortableFile(file: File, targetLibraryId?: string, 
   for (const entry of monsterEntries) {
     const value = parseJson(files.get(entry.path), entry.path);
     const contract = module.portable.validatePortable(value, typedManifest.formatVersion);
-    if (!contract.valid) throw new Error(`PACKAGE_CODEC_VALIDATION_FAILED: ${contract.issues.map((issue) => issue.path).join(',')}`);
+    if (isValidationBlocking(contract)) throw new Error(`PACKAGE_CODEC_VALIDATION_FAILED: ${contract.issues.map((issue) => issue.path).join(',')}`);
+    warnings.push(...validationWarnings(contract).map((message) => `${entry.path}: ${message}`));
+    infos.push(...validationInfos(contract).map((message) => `${entry.path}: ${message}`));
     const envelope = value as PortableMonsterEnvelope | PortableMonsterEnvelopeV2;
     if (envelope.systemCode !== typedManifest.systemCode || envelope.schemaKey !== typedManifest.schemaKey || envelope.schemaVersion !== typedManifest.schemaVersion) throw new Error(`PACKAGE_MONSTER_INVALID: ${entry.path}`);
     assertImagesExist(typedManifest, envelope, files);
-    monsters.push({ envelope, sourceName: envelope.monster.name, finalName: envelope.monster.name, status: envelope.monster.status, imageDataUrl: imageDataUrl(envelope.monster.image, files) });
+    monsters.push({ envelope, entryPath: entry.path, sourceName: envelope.monster.name, finalName: envelope.monster.name, status: envelope.monster.status, imageDataUrl: imageDataUrl(envelope.monster.image, files) });
   }
   if (monsters.length !== typedManifest.counts.monsters) throw new Error('A quantidade de monstros diverge do manifesto.');
   if (typedManifest.formatVersion === 2) {
@@ -291,7 +305,8 @@ export async function inspectPortableFile(file: File, targetLibraryId?: string, 
   const libraries = await listLibraries();
   const finalLibraryName = library ? resolveImportedName(library.library.name, libraries.map((item) => item.name)) : null;
   const planId = crypto.randomUUID();
-  plans.set(planId, { manifest: typedManifest, library, monsters, files, finalLibraryName, module });
+  const planRegistry = registryOverride ?? registry;
+  plans.set(planId, { manifest: typedManifest, library, monsters, files, finalLibraryName, module, registry: planRegistry, warnings, infos });
   return {
     planId,
     inspection: {
@@ -308,7 +323,8 @@ export async function inspectPortableFile(file: File, targetLibraryId?: string, 
       uncompressedBytes: typedManifest.totalUncompressedBytes,
       sameZipImportedBefore: false,
       previousImportAt: null,
-      warnings: [],
+      warnings: uniqueWarnings(warnings),
+      infos: uniqueWarnings(infos),
       errors: [],
       monstersPreview: monsters.map(({ sourceName, finalName, status }) => ({ sourceName, finalName, status })),
     },
@@ -339,6 +355,13 @@ export async function executePortableImport(options: { planId: string; targetLib
           imageDataUrl(item.envelope.monster.image, plan.files),
         );
       });
+      for (const [index, record] of records.entries()) {
+        const validation = plan.module.validateDocument(record.document);
+        if (isValidationBlocking(validation)) throw new Error(`PACKAGE_MONSTER_INVALID: ${validation.issues.map((issue) => issue.path).join(',')}`);
+        const entryPath = plan.monsters[index]?.entryPath ?? 'monster.json';
+        plan.warnings.push(...validationWarnings(validation).map((message) => `${entryPath}: ${message}`));
+        plan.infos.push(...validationInfos(validation).map((message) => `${entryPath}: ${message}`));
+      }
       const batch = await invoke<{ libraryId: string; monsters: MonsterRecord[] }>('portable_import_batch', {
         libraryId: createsLibrary ? null : libraryId,
         libraryName: createsLibrary ? plan.finalLibraryName ?? plan.library?.library.name : null,
@@ -370,8 +393,11 @@ export async function executePortableImport(options: { planId: string; targetLib
         { monsterId: crypto.randomUUID(), libraryId, now, nextId: () => crypto.randomUUID() },
         importedImage,
       );
-      let record = await createMonster(libraryId, imported.document, imported.imageDataUrl);
-      if (item.status === 'archived') record = await setMonsterArchived(record.document.id, true, record.document.rowVersion ?? 1);
+      let record = await createMonster(libraryId, imported.document, imported.imageDataUrl, plan.registry);
+      if (item.status === 'archived') {
+        const archived = await setMonsterArchived(record.document.id, true, record.document.rowVersion ?? 1);
+        record = { ...archived, validationNotices: record.validationNotices, validationWarnings: record.validationWarnings, validationInfos: record.validationInfos };
+      }
       createdMonsters.push(record);
       onMonster?.(item.finalName, progressOffset + index + 1, progressTotal);
     }
@@ -380,12 +406,13 @@ export async function executePortableImport(options: { planId: string; targetLib
       operationId: crypto.randomUUID(),
       importedMonsterCount: createdMonsters.length,
       renamedMonsterCount: plan.monsters.filter((item) => item.sourceName !== item.finalName).length,
-      warningCount: 0,
+      warningCount: uniqueWarnings([...plan.warnings, ...createdMonsters.flatMap((record, index) => (record.validationWarnings ?? []).map((message) => `${plan.monsters[index]?.entryPath ?? 'monster.json'}: ${message}`))]).length,
       createdLibraryId: createdLibrary?.id ?? null,
       targetLibraryId: libraryId,
       openedMonsterId: createdMonsters[0]?.document.id ?? null,
       importedMonsterIds: createdMonsters.map((record) => record.document.id),
-      warnings: [],
+      warnings: uniqueWarnings([...plan.warnings, ...createdMonsters.flatMap((record, index) => (record.validationWarnings ?? []).map((message) => `${plan.monsters[index]?.entryPath ?? 'monster.json'}: ${message}`))]),
+      infos: uniqueWarnings([...plan.infos, ...createdMonsters.flatMap((record, index) => (record.validationInfos ?? []).map((message) => `${plan.monsters[index]?.entryPath ?? 'monster.json'}: ${message}`))]),
     };
     return report;
   } catch (error) {
@@ -486,6 +513,7 @@ export async function executePortableImportBatch(items: Array<{ planId: string; 
     warningCount: completed.reduce((sum, report) => sum + report.warningCount, 0),
     importedMonsterIds: completed.flatMap((report) => report.importedMonsterIds ?? []),
     warnings: completed.flatMap((report) => report.warnings),
+    infos: completed.flatMap((report) => report.infos ?? []),
   };
 }
 

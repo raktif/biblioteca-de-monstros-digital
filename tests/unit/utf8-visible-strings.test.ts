@@ -11,13 +11,14 @@ const textFiles = [
   'scripts/generate-system-registry.mjs',
   'src/portable/package-export.ts',
   'src/portable/package-security.ts',
+  'src/infrastructure/monsters.ts',
   'systems/shadowlords3e/web/index.ts',
   'src-tauri/src/monsters.rs',
 ] as const;
 
 describe('textos UTF-8 visíveis e mensagens de validação', () => {
   it('não contém sequências comuns de mojibake ou caracteres substitutos nos arquivos inventariados', () => {
-    const mojibake = /(?:Ã[£©­¡³º§ª´]|Âª|â€|\uFFFD|can\?nico|Raz\?o|serializa\?\?o)/u;
+    const mojibake = /(?:\u00C3[\u00A0-\u00BF]|\u00C2[\u0080-\u00BF]|\u00E2\u20AC|\uFFFD|[\p{L}]\?{2,}[\p{L}]|can\?nico|Raz\?o|serializa\?\?o)/u;
     for (const file of textFiles) {
       const contents = readFileSync(file, 'utf8');
       expect(contents, file).not.toMatch(mojibake);

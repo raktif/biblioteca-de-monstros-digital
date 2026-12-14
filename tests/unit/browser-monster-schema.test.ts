@@ -6,7 +6,9 @@ import type { RpgSystemModule, SystemDescriptor } from '../../src/core/systems/s
 import { createMonster, getMonster, setMonsterArchived, updateMonster } from '../../src/infrastructure/monsters';
 import { systemModule, type FixtureMonster } from '../fixtures/systems/fixture_system/web';
 
-vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn(), isTauri: () => false }));
+const tauriState = vi.hoisted(() => ({ enabled: false }));
+vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn(), isTauri: () => tauriState.enabled }));
+import { invoke } from '@tauri-apps/api/core';
 
 const descriptor: SystemDescriptor = {
   ...systemModule.descriptor,
@@ -14,6 +16,7 @@ const descriptor: SystemDescriptor = {
   monster: { schemaKey: 'creatures.record', currentSchemaVersion: 2, supportedSchemaVersions: [1, 2] },
 };
 let migrations = 0;
+let validationOverride: ReturnType<RpgSystemModule<FixtureMonster>['validateDocument']> | null = null;
 const module: RpgSystemModule<FixtureMonster> = {
   ...systemModule,
   descriptor,
@@ -23,6 +26,7 @@ const module: RpgSystemModule<FixtureMonster> = {
     return { ...(value as FixtureMonster), schemaKey: descriptor.monster.schemaKey, schemaVersion: 2, notes: `v2:${(value as FixtureMonster).notes}` };
   },
   validateDocument: (value) => {
+    if (validationOverride) return validationOverride;
     const document = value as FixtureMonster;
     const valid = document.systemCode === descriptor.code
       && document.schemaKey === descriptor.monster.schemaKey
@@ -50,6 +54,9 @@ function source(schemaVersion: number): FixtureMonster {
 beforeEach(() => {
   vi.stubGlobal('crypto', webcrypto);
   migrations = 0;
+  validationOverride = null;
+  tauriState.enabled = false;
+  vi.mocked(invoke).mockClear();
   localStorage.setItem('bmd.stage2.libraries', JSON.stringify([{ id: 'library-1', systemCode: descriptor.code, deletedAt: null }]));
   localStorage.setItem('bmd.stage3.monsters', '[]');
 });
@@ -89,6 +96,62 @@ describe('browser createMonster schema descriptor', () => {
       .rejects.toMatchObject({ code: 'MONSTER_SCHEMA_INVALID' });
     expect(migrations).toBe(0);
     expect(JSON.parse(localStorage.getItem('bmd.stage3.monsters') ?? '[]')).toEqual([]);
+  });
+
+  it('allows creating a document with warning-only validation', async () => {
+    validationOverride = {
+      valid: true,
+      issues: [{ code: 'UNUSUAL_VALUE', path: '/notes', message: 'A revisão pode ser útil.', severity: 'warning' }],
+    };
+
+    await expect(createMonster('library-1', source(2), null, registry)).resolves.toMatchObject({ document: { name: 'Creature' }, validationNotices: ['Aviso /notes: A revisão pode ser útil.'] });
+    expect(localStorage.getItem('bmd.stage3.monsters')).not.toBeNull();
+  });
+
+  it('returns non-blocking validation notices after update', async () => {
+    const created = await createMonster('library-1', source(2), null, registry);
+    validationOverride = {
+      valid: true,
+      issues: [{ code: 'REVIEW', path: '/notes', message: 'Revise a anotação.', severity: 'info' }],
+    };
+
+    await expect(updateMonster(created.document.id, created.document, null, false, 1, registry))
+      .resolves.toMatchObject({ validationNotices: ['Informação /notes: Revise a anotação.'] });
+  });
+
+  it('blocks an explicit error even if a module mistakenly reports valid true', async () => {
+    validationOverride = {
+      valid: true,
+      issues: [{ code: 'INVALID_VALUE', path: '/notes', message: 'Valor inválido.', severity: 'error' }],
+    };
+
+    await expect(createMonster('library-1', source(2), null, registry))
+      .rejects.toMatchObject({ code: 'MONSTER_SCHEMA_INVALID' });
+    expect(JSON.parse(localStorage.getItem('bmd.stage3.monsters') ?? '[]')).toEqual([]);
+  });
+
+  it.each([
+    { label: 'valid false', validation: { valid: false, issues: [] } },
+    { label: 'severity error with valid true', validation: { valid: true, issues: [{ code: 'INVALID', path: '/notes', message: 'Invalid.', severity: 'error' as const }] } },
+  ])('blocks Tauri create before invoke when contract is $label', async ({ validation }) => {
+    tauriState.enabled = true;
+    validationOverride = validation;
+
+    await expect(createMonster('library-1', source(2), null, registry))
+      .rejects.toMatchObject({ code: 'MONSTER_SCHEMA_INVALID' });
+    expect(invoke).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { label: 'valid false', validation: { valid: false, issues: [] } },
+    { label: 'severity error with valid true', validation: { valid: true, issues: [{ code: 'INVALID', path: '/notes', message: 'Invalid.', severity: 'error' as const }] } },
+  ])('blocks Tauri update before invoke when contract is $label', async ({ validation }) => {
+    tauriState.enabled = true;
+    validationOverride = validation;
+
+    await expect(updateMonster('monster-1', source(2), null, false, 1, registry))
+      .rejects.toMatchObject({ code: 'MONSTER_SCHEMA_INVALID' });
+    expect(invoke).not.toHaveBeenCalled();
   });
 
   it('rejects a missing library without creating an orphan monster', async () => {
@@ -171,7 +234,10 @@ describe('browser updateMonster schema migration', () => {
       true,
       current.rowVersion ?? 1,
       registry,
-    )).rejects.toMatchObject({ code: 'INVALID_IMAGE_OPERATION' });
+    )).rejects.toMatchObject({
+      code: 'INVALID_IMAGE_OPERATION',
+      message: 'Escolha uma imagem nova ou remova a imagem atual, mas não faça as duas ações juntas.',
+    });
 
     expect(localStorage.getItem('bmd.stage3.monsters')).toBe(before);
     const unchanged = await getMonster(current.id);

@@ -1,0 +1,101 @@
+{
+  "traits": "Refined, shrewd, cannibalistic",
+  "description": "While more intelligent than their mountain-dwelling cousins, Storm Trolls are just as nasty.",
+  "attacks": [
+    {
+      "special": [
+        "While The Storm Troll is in ****Crisis****, targets hit by this attack suffer ****dazed****."
+      ],
+      "extraDamage": true,
+      "range": "melee",
+      "itemType": "basic",
+      "name": "Tetsubo",
+      "attr1": "might",
+      "type": "physical",
+      "attr2": "might"
+    },
+    {
+      "attr1": "might",
+      "attr2": "dexterity",
+      "itemType": "basic",
+      "special": [
+        "The Storm Troll recovers Hit Points equal to half the Hit Point loss caused by this attack."
+      ],
+      "range": "melee",
+      "type": "physical",
+      "name": "Chomp"
+    }
+  ],
+  "immunities": {
+    "dazed": true,
+    "shaken": true
+  },
+  "rank": "elite",
+  "special": [],
+  "imgurl": "",
+  "lvl": 20,
+  "extra": {
+    "statusImmunity": 1,
+    "magic": true
+  },
+  "attributes": {
+    "might": 10,
+    "insight": 10,
+    "will": 8,
+    "dexterity": 6
+  },
+  "language": "en",
+  "affinities": {
+    "earth": "vu",
+    "bolt": "im",
+    "wind": "rs"
+  },
+  "species": "Monster",
+  "name": "Storm Troll",
+  "tags": [],
+  "spells": [
+    {
+      "duration": "Instantaneous",
+      "itemType": "spell",
+      "mp": "20",
+      "attr2": "will",
+      "type": "offensive",
+      "range": "melee",
+      "name": "Tempest Lance",
+      "effect": "The target takes ****[HR+25] bolt**** damage. This damage ignores Resistances.",
+      "special": [],
+      "damagetype": "physical",
+      "attr1": "insight",
+      "target": "One creature"
+    },
+    {
+      "itemType": "spell",
+      "duration": "Scene",
+      "range": "melee",
+      "attr2": "dexterity",
+      "target": "Self",
+      "special": [],
+      "name": "Gust Shroud",
+      "type": "",
+      "mp": "10",
+      "effect": "Until this spell ends, the Storm Troll gains +2 to its Defense against ****ranged**** attacks.",
+      "attr1": "dexterity",
+      "damagetype": "physical"
+    },
+    {
+      "effect": "Each target takes ****[HR+15] bolt**** damage. ****Opportunity****: Each target suffers ****dazed****.",
+      "itemType": "spell",
+      "duration": "Instantaneous",
+      "attr1": "insight",
+      "target": "Up to three creatures",
+      "damagetype": "physical",
+      "mp": "10 x T",
+      "name": "Thunderstorm",
+      "range": "melee",
+      "type": "offensive",
+      "special": [],
+      "attr2": "will"
+    }
+  ],
+  "dataType": "npc"
+}

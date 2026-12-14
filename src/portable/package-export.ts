@@ -3,6 +3,7 @@ import type { Library } from '../infrastructure/libraries';
 import { getMonster, listMonsterExportReferences, type MonsterExportReference, type MonsterRecord } from '../infrastructure/monsters';
 import { listLibraries } from '../infrastructure/libraries';
 import { SystemRegistry } from '../core/systems/registry';
+import { isValidationBlocking } from '../core/systems/validation';
 import { registeredSystems } from '../generated/system-registry';
 import { validatePortableV2Manifest, validatePortableV2Monster, validatePortableV2Library } from '../generated/ajv-portable-validators';
 import { inspectZipDirectory } from './zip-directory';
@@ -167,7 +168,7 @@ async function portableMonsterFiles(records: MonsterRecord[], packageKind: 'libr
       throw new Error(`PACKAGE_EXPORT_FAILED: cabeçalho de origem incompatível ou schema não suportado para ${source.name}.`);
     }
     const validation = module.validateDocument(record.document);
-    if (!validation.valid) throw new Error(`PACKAGE_EXPORT_FAILED: ${record.document.name} ${validation.issues.map((issue) => issue.path).join(',')}`);
+    if (isValidationBlocking(validation)) throw new Error(`PACKAGE_EXPORT_FAILED: ${record.document.name} ${validation.issues.map((issue) => issue.path).join(',')}`);
     const document = source.schemaVersion === module.descriptor.monster.currentSchemaVersion ? source : module.migrateDocument(source, source.schemaVersion);
     if (document.systemCode !== source.systemCode
       || document.schemaKey !== source.schemaKey
@@ -177,11 +178,11 @@ async function portableMonsterFiles(records: MonsterRecord[], packageKind: 'libr
       throw new Error(`PACKAGE_EXPORT_FAILED: migração não produziu o schema corrente de ${module.descriptor.code}.`);
     }
     const migratedValidation = module.validateDocument(document);
-    if (!migratedValidation.valid) throw new Error(`PACKAGE_EXPORT_FAILED: migração de ${document.name} produziu dados inválidos ${migratedValidation.issues.map((issue) => issue.path).join(',')}`);
+    if (isValidationBlocking(migratedValidation)) throw new Error(`PACKAGE_EXPORT_FAILED: migração de ${document.name} produziu dados inválidos ${migratedValidation.issues.map((issue) => issue.path).join(',')}`);
     const envelope = module.portable.exportMonster(document as never, imagePath) as { monster?: { image?: PortableImageRef | null } };
     if (!validatePortableV2Monster(envelope)) throw new Error(`PACKAGE_EXPORT_VALIDATION_FAILED: codec ${module.descriptor.code} produziu envelope v2 inválido.`);
     const codecValidation = module.portable.validatePortable(envelope, 2);
-    if (!codecValidation.valid) throw new Error(`PACKAGE_EXPORT_VALIDATION_FAILED: ${codecValidation.issues.map((issue) => issue.path).join(',')}`);
+    if (isValidationBlocking(codecValidation)) throw new Error(`PACKAGE_EXPORT_VALIDATION_FAILED: ${codecValidation.issues.map((issue) => issue.path).join(',')}`);
     entries.push({ path: packageKind === 'monster' ? 'monster.json' : `monsters/${number}.monster.json`, role: 'monster-data', mediaType: 'application/json', bytes: encodeJson(envelope) });
     if (record.imageDataUrl) {
       if (!image) throw new Error('A imagem do monstro não pôde ser preparada para exportação.');
@@ -279,9 +280,9 @@ function createLibraryEnvelope(library: Library, module: Awaited<ReturnType<Syst
   return value;
 }
 
-export async function* buildLibraryPackageParts(library: Library, onProgress?: ProgressCallback, signal?: AbortSignal, singlePackageOnly = false): AsyncGenerator<LibraryPackagePart> {
+export async function* buildLibraryPackageParts(library: Library, onProgress?: ProgressCallback, signal?: AbortSignal, singlePackageOnly = false, registryOverride?: SystemRegistry): AsyncGenerator<LibraryPackagePart> {
   const startedAt = performanceNow();
-  const module = await registry.load(library.systemCode);
+  const module = await (registryOverride ?? registry).load(library.systemCode);
   assertCanWritePortableV2(module);
   const references = await listMonsterExportReferences(library.id, signal);
   const coverImage = library.imageDataUrl ? parseDataUrl(library.imageDataUrl) : null;
