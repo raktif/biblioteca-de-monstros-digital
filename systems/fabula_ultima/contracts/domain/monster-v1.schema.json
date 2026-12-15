@@ -255,6 +255,42 @@
         }
       }
     },
+    "bonuses": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "defense",
+        "initiative",
+        "precision",
+        "magic",
+        "extraInitiative"
+      ],
+      "properties": {
+        "defense": {
+          "enum": [
+            "0/0",
+            "1/2",
+            "2/1",
+            "3/3",
+            "2/4",
+            "4/2"
+          ]
+        },
+        "initiative": {
+          "type": "boolean"
+        },
+        "precision": {
+          "type": "boolean"
+        },
+        "magic": {
+          "type": "boolean"
+        },
+        "extraInitiative": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
     "equipment": {
       "type": "array",
       "items": {
@@ -441,6 +477,13 @@
         },
         "notes": {
           "$ref": "#/$defs/freeText"
+        },
+        "price": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0
         }
       }
     },
@@ -548,6 +591,9 @@
         },
         "text": {
           "$ref": "#/$defs/freeText"
+        },
+        "offensive": {
+          "type": "boolean"
         }
       }
     },

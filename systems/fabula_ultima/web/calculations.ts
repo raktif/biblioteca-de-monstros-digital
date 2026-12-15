@@ -5,10 +5,13 @@ export type AttributeDice = 6 | 8 | 10 | 12;
 export type DamageType = keyof FabulaUltimaMonsterDomainV1['affinities'];
 export type Condition = 'shaken' | 'dazed' | 'enraged' | 'poisoned' | 'weak' | 'slow';
 export type Stat = 'hp' | 'mp' | 'initiative' | 'defense' | 'magicDefense' | 'precision' | 'magic' | 'damageBonus' | 'turnsPerRound';
+export type MonsterBonuses = { defense: '0/0' | '1/2' | '2/1' | '3/3' | '2/4' | '4/2'; initiative: boolean; precision: boolean; magic: boolean; extraInitiative: number };
 export type Origin = { path: string; source: 'rule' | 'document' | 'species' | 'rank' | 'equipment' | 'condition' | 'manual' | 'session'; detail: string };
 export type Contribution = { stat: Stat; operation: 'base' | 'add' | 'multiply' | 'fixed'; value: number; origin: Origin };
 export type CalculationNotice = { severity: 'warning' | 'error'; code: string; path: string; origin: Origin; message: string; justification?: string };
 export type CalculationInput = Pick<FabulaUltimaMonsterDomainV1, 'species' | 'level' | 'rank' | 'villain' | 'attributes' | 'affinities' | 'equipment'> & {
+  conditionImmunities?: Condition[];
+  bonuses?: Partial<MonsterBonuses>;
   /** Current dice are session state and never replace the basic attributes. */
   currentAttributes?: Partial<Record<keyof FabulaUltimaMonsterDomainV1['attributes'], AttributeDice>>;
   /** Explicitly chosen damage types for species powers. */
@@ -73,6 +76,7 @@ function add(notices: CalculationNotice[], severity: CalculationNotice['severity
 export function calculateFabulaUltima(input: CalculationInput) {
   const contributions: Contribution[] = [];
   const notices: CalculationNotice[] = [];
+  const bonuses = input.bonuses ?? {};
   const contribute = (stat: Stat, operation: Contribution['operation'], value: number, path: string, source: Origin['source'], detail: string) => {
     contributions.push({ stat, operation, value, origin: { path, source, detail } });
   };
@@ -128,6 +132,14 @@ export function calculateFabulaUltima(input: CalculationInput) {
   const armorMagicDefenseValue = armorMagicDefense?.kind === 'fixed' ? armorMagicDefense.value ?? 0 : current.insight + (armorMagicDefense?.modifier ?? 0);
   contribute('defense', armorDefense?.kind === 'fixed' ? 'fixed' : 'base', armorDefenseValue, armor ? '/equipment' : '/attributes/dexterity', armor ? 'equipment' : 'rule', armor ? `${armor.name}: Defesa conforme catálogo` : 'DEF = dado atual de DES');
   contribute('magicDefense', armorMagicDefense?.kind === 'fixed' ? 'fixed' : 'base', armorMagicDefenseValue, armor ? '/equipment' : '/attributes/insight', armor ? 'equipment' : 'rule', armor ? `${armor.name}: Defesa Mágica conforme catálogo` : 'DEF.M = dado atual de AST');
+  const [bonusDefense, bonusMagicDefense] = (bonuses.defense ?? '0/0').split('/').map(Number);
+  if (bonusDefense) contribute('defense', 'add', bonusDefense, '/bonuses/defense', 'document', 'Defense bonus');
+  if (bonusMagicDefense) contribute('magicDefense', 'add', bonusMagicDefense, '/bonuses/defense', 'document', 'Magic defense bonus');
+  if (bonuses.initiative) contribute('initiative', 'add', 4, '/bonuses/initiative', 'document', 'Initiative bonus +4');
+  const extraInitiative = Math.max(0, Math.floor(bonuses.extraInitiative ?? 0));
+  if (extraInitiative) contribute('initiative', 'add', extraInitiative, '/bonuses/extraInitiative', 'document', 'Free extra initiative');
+  if (bonuses.precision) contribute('precision', 'add', 3, '/bonuses/precision', 'document', 'Precision checks bonus +3');
+  if (bonuses.magic) contribute('magic', 'add', 3, '/bonuses/magic', 'document', 'Spell checks bonus +3');
   const shieldIndex = shield ? input.equipment.indexOf(shield) : -1;
   if (shield && shieldRule?.defense) contribute('defense', 'add', shieldRule.defense.kind === 'fixed' ? shieldRule.defense.value ?? 0 : current[shieldRule.defense.attribute ?? 'dexterity'] + (shieldRule.defense.modifier ?? 0), `/equipment/${shieldIndex}`, 'equipment', `${shield.name}: bônus de Defesa do escudo`);
   if (shield && shieldRule?.magicDefense) contribute('magicDefense', 'add', shieldRule.magicDefense.kind === 'fixed' ? shieldRule.magicDefense.value ?? 0 : current[shieldRule.magicDefense.attribute ?? 'insight'] + (shieldRule.magicDefense.modifier ?? 0), `/equipment/${shieldIndex}`, 'equipment', `${shield.name}: bônus de Defesa Mágica do escudo`);
@@ -159,11 +171,22 @@ export function calculateFabulaUltima(input: CalculationInput) {
   }
   const effectiveAffinities = { ...baseAffinities, ...Object.fromEntries(affinityOrder.filter((type) => input.affinities[type] && input.affinities[type] !== 'neutral').map((type) => [type, input.affinities[type]])) } as Partial<Record<DamageType, Affinity>>;
   for (const type of affinityOrder) if (baseAffinities[type] && input.affinities[type] !== 'neutral' && input.affinities[type] !== baseAffinities[type]) add(notices, 'warning', 'FU_SPECIES_AFFINITY_OVERRIDE', `/affinities/${type}`, 'document', 'afinidade explícita', 'Afinidade registrada diverge do padrão da espécie; o valor explícito prevalece no cálculo e o padrão segue visível.');
-  const vulnerabilityPowerBonus = affinityOrder.reduce((sum, type) => sum + (effectiveAffinities[type] === 'vulnerable' ? type === 'physical' ? 2 : 1 : 0), 0);
+  const vulnerabilityPowerBonus = affinityOrder.reduce((sum, type) => sum + (effectiveAffinities[type] === 'vulnerable' && baseAffinities[type] !== 'vulnerable' ? type === 'physical' ? 2 : 1 : 0), 0);
+  const affinityPowerCost = affinityOrder.reduce((sum, type) => {
+    const affinity = effectiveAffinities[type];
+    if (!affinity || affinity === 'neutral' || affinity === 'vulnerable' || affinity === baseAffinities[type]) return sum;
+    return sum + (affinity === 'resistant' ? 0.5 : affinity === 'immune' ? 1 : affinity === 'absorbed' ? 2 : 0);
+  }, 0);
+  const extraConditionImmunities = [...new Set(input.conditionImmunities ?? [])].filter((condition) => !conditionImmunities.includes(condition)).length;
+  const immunityPowerCost = Math.ceil(extraConditionImmunities / 2);
+  const defensePowerCost = ['3/3', '2/4', '4/2'].includes(bonuses.defense ?? '0/0') ? 1 : 0;
+  const checkboxPowerCost = Number(Boolean(bonuses.initiative)) + Number(Boolean(bonuses.precision)) + Number(Boolean(bonuses.magic));
+  const bonusPowerCost = affinityPowerCost + immunityPowerCost + defensePowerCost + checkboxPowerCost;
   const rankPowerBonus = input.rank.kind === 'elite' ? 1 : input.rank.kind === 'champion' ? championCount : 0;
   const initialPowerCount = speciesPowerCounts[input.species] ?? 0;
   const powerBudget = initialPowerCount + Math.floor(level / 10) + vulnerabilityPowerBonus + rankPowerBonus;
   if (input.authoredPowerCount !== undefined && rankCountValid && input.authoredPowerCount > powerBudget) add(notices, 'warning', 'FU_POWER_BUDGET_MISMATCH', '/powers', 'document', 'contagem livre de poderes', `Orçamento calculado ${powerBudget}; contagem informada ${input.authoredPowerCount}. O motor não altera poderes.`);
+  if (input.authoredPowerCount !== undefined && rankCountValid && input.authoredPowerCount <= powerBudget && input.authoredPowerCount + bonusPowerCost > powerBudget) add(notices, 'warning', 'FU_BONUS_BUDGET_MISMATCH', '/bonuses', 'document', 'power budget', `Total power budget is ${powerBudget}; powers and bonuses use ${input.authoredPowerCount + bonusPowerCost}.`);
   const maximumUltima = villainUltima[input.villain.kind] ?? 0;
   if (input.currentUltima !== undefined && (!Number.isInteger(input.currentUltima) || input.currentUltima < 0 || input.currentUltima > maximumUltima)) add(notices, 'warning', 'FU_CURRENT_ULTIMA_OUT_OF_RANGE', '/session/currentUltima', 'session', 'estado de sessão', `Ultima atual preservada; o valor precisa ser inteiro entre 0 e o máximo da ficha (${maximumUltima}).`);
 
@@ -179,6 +202,6 @@ export function calculateFabulaUltima(input: CalculationInput) {
   const mpPowerIncrements = Math.max(0, Math.floor(input.mpPowerIncrements ?? 0));
   const maxHp = (soldierHp + 10 * hpPowerIncrements) * rankHpFactor + (manual.hp ?? 0);
   const maxMp = (soldierMp + 10 * mpPowerIncrements) * rankMpFactor + (manual.mp ?? 0);
-  const stats = { hp: rankCountValid ? maxHp : null, crisis: rankCountValid ? Math.floor(maxHp / 2) : null, mp: maxMp, initiative: rankCountValid ? sum('initiative') : null, defense: sum('defense'), magicDefense: sum('magicDefense'), precision: Math.floor(level / 10) + (manual.precision ?? 0), magic: Math.floor(level / 10) + (manual.magic ?? 0), damageBonus: (level < 20 ? 0 : level < 40 ? 5 : level < 60 ? 10 : 15) + (manual.damageBonus ?? 0), turnsPerRound: rankCountValid ? sum('turnsPerRound') : null };
-  return { stats, soldierBase: { hp: soldierHp, mp: soldierMp, initiative: soldierInitiative }, baseAttributes: { ...input.attributes }, currentAttributes: current, contributions, notices, species: { initialPowerCount, affinities: baseAffinities, effectiveAffinities, conditionImmunities: [...new Set(conditionImmunities)], equipmentRule: input.species === 'beast' ? 'cannot-acquire-equipment-use' : input.species === 'humanoid' ? 'equipment-use-free' : null, unresolvedRules: input.species === 'undead' ? ['healing-interaction-unspecified'] : [] }, powerBudget: { base: initialPowerCount, level: Math.floor(level / 10), vulnerability: vulnerabilityPowerBonus, rank: rankCountValid ? rankPowerBonus : null, total: rankCountValid ? powerBudget : null }, villain: { maximumUltima, currentUltima: input.currentUltima ?? null } };
+  const stats = { hp: rankCountValid ? maxHp : null, crisis: rankCountValid ? Math.floor(maxHp / 2) : null, mp: maxMp, initiative: rankCountValid ? sum('initiative') : null, defense: sum('defense'), magicDefense: sum('magicDefense'), precision: Math.floor(level / 10) + (bonuses.precision ? 3 : 0) + (manual.precision ?? 0), magic: Math.floor(level / 10) + (bonuses.magic ? 3 : 0) + (manual.magic ?? 0), damageBonus: (level < 20 ? 0 : level < 40 ? 5 : level < 60 ? 10 : 15) + (manual.damageBonus ?? 0), turnsPerRound: rankCountValid ? sum('turnsPerRound') : null };
+  return { stats, soldierBase: { hp: soldierHp, mp: soldierMp, initiative: soldierInitiative }, baseAttributes: { ...input.attributes }, currentAttributes: current, contributions, notices, species: { initialPowerCount, affinities: baseAffinities, effectiveAffinities, conditionImmunities: [...new Set(conditionImmunities)], equipmentRule: input.species === 'beast' ? 'cannot-acquire-equipment-use' : input.species === 'humanoid' ? 'equipment-use-free' : null, unresolvedRules: input.species === 'undead' ? ['healing-interaction-unspecified'] : [] }, powerBudget: { base: initialPowerCount, level: Math.floor(level / 10), vulnerability: vulnerabilityPowerBonus, rank: rankCountValid ? rankPowerBonus : null, bonusCost: bonusPowerCost, affinityCost: affinityPowerCost, defenseCost: defensePowerCost, immunityCost: immunityPowerCost, checkboxCost: checkboxPowerCost, total: rankCountValid ? powerBudget : null }, villain: { maximumUltima, currentUltima: input.currentUltima ?? null } };
 }
