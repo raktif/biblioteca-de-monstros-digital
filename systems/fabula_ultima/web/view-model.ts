@@ -1,5 +1,5 @@
 ﻿import type { FabulaUltimaMonsterDomainV1 } from './generated/monster-v1';
-import { calculateFabulaUltima } from './calculations';
+import { calculateFabulaUltima, type MonsterBonuses } from './calculations';
 import {
   affinityStates, attackRangeLabel, conditionLabel, damageTypes, equipmentKindLabel,
   handCountLabel, ranks, species, spellCostKindLabel, targetDefenseLabel, weaponCategoryLabel,
@@ -7,7 +7,7 @@ import {
 } from './vocabularies';
 import equipmentCatalog from '../catalogs/v1/equipment.json';
 
-type Monster = FabulaUltimaMonsterDomainV1;
+type Monster = FabulaUltimaMonsterDomainV1 & { bonuses?: MonsterBonuses };
 const affinityStateLabel = (value: Monster['affinities'][keyof Monster['affinities']]) => affinityStates.find(([code]) => code === value)?.[1] ?? 'Outro valor';
 const speciesLabel = (value: Monster['species']) => species.find(([code]) => code === value)?.[1] ?? 'Outra espécie';
 const rankLabel = (value: Monster['rank']['kind']) => ranks.find(([code]) => code === value)?.[1] ?? 'Outra patente';
@@ -22,6 +22,7 @@ export function buildFabulaUltimaViewModel(document: Monster, structuredPowers?:
   const calculation = calculateFabulaUltima({
     species: document.species, level: document.level, rank: document.rank, villain: document.villain,
     attributes: document.attributes, affinities: document.affinities, equipment: document.equipment,
+    bonuses: document.bonuses, conditionImmunities: document.conditionImmunities,
     authoredPowerCount: structuredPowers?.reduce((sum, power) => sum + power.budgetCost, 0),
     hpPowerIncrements: structuredPowers?.filter((power) => power.name === 'Mais Pontos de Vida').reduce((sum, power) => sum + power.budgetCost, 0),
     mpPowerIncrements: structuredPowers?.filter((power) => power.name === 'Conjurador (+10 PM)').reduce((sum, power) => sum + power.budgetCost, 0),
@@ -89,7 +90,7 @@ export function buildFabulaUltimaViewModel(document: Monster, structuredPowers?:
         condition: attack.condition ? conditionLabel(attack.condition) : null, text: attack.text,
       }))),
       spells: sectionOrNull(document.spells.map((spell) => ({
-        name: spell.name, cost: `${spellCostKindLabel(spell.cost.kind)}: ${spell.cost.value === null ? 'detalhes na descrição' : typeof spell.cost.value === 'number' && spell.cost.kind !== 'special' ? `${spell.cost.value} PM` : spell.cost.value}`,
+        name: spell.name, offensive: spell.offensive ?? false, cost: `${spellCostKindLabel(spell.cost.kind)}: ${spell.cost.value === null ? 'detalhes na descrição' : typeof spell.cost.value === 'number' && spell.cost.kind !== 'special' ? `${spell.cost.value} PM` : spell.cost.value}`,
         text: spell.text,
       }))),
       actions: sectionOrNull((document.actions ?? []).map((action) => ({ name: action.name, text: action.text }))),
@@ -123,9 +124,9 @@ export function buildFabulaUltimaViewModel(document: Monster, structuredPowers?:
     powerBudget: {
       available: calculation.powerBudget.total,
       availableBreakdown: calculation.powerBudget,
-      used: structuredPowers === undefined ? null : structuredPowers.reduce((sum, power) => sum + power.budgetCost, 0),
+      used: structuredPowers === undefined ? null : structuredPowers.reduce((sum, power) => sum + power.budgetCost, calculation.powerBudget.bonusCost),
       usedStatus: structuredPowers === undefined ? 'not-verified' as const : 'verified' as const,
-      remaining: structuredPowers === undefined || calculation.powerBudget.total === null ? null : calculation.powerBudget.total - structuredPowers.reduce((sum, power) => sum + power.budgetCost, 0),
+      remaining: structuredPowers === undefined || calculation.powerBudget.total === null ? null : calculation.powerBudget.total - structuredPowers.reduce((sum, power) => sum + power.budgetCost, calculation.powerBudget.bonusCost),
       remainingStatus: structuredPowers === undefined || calculation.powerBudget.total === null ? 'review-required' as const : 'calculated' as const,
     },
   };

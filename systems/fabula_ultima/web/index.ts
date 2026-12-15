@@ -32,14 +32,14 @@ function FabulaUltimaV2Viewer(props: SystemViewerProps<Monster>) {
     attacks: document.attacks.map((attack) => ({ ...attack, text: [attack.text ? `Descrição: ${attack.text}` : null,
       attack.testAttributes ? `Teste: ${attributePairLabel(attack.testAttributes as string[]) ?? 'Par de atributos n\u00e3o informado'}${attack.modifier === null ? '' : ` ${attack.modifier >= 0 ? '+' : ''}${attack.modifier}`}` : null,
       attack.target ? `Alvo ou alcance: ${attack.target}` : null, attack.damageFormula ? `Dano: ${attack.damageFormula.replace(/\bRA\b/g, '[RA]')}` : null,
-      attack.effect ? `Efeito: ${attack.effect}` : null].filter(Boolean).join('\n').replace(/\bRA\b/g, '[RA]') || null })),
+      ].filter(Boolean).join('\n').replace(/\bRA\b/g, '[RA]') || null })),
     spells: document.spells.map((spell) => ({ ...spell, text: [spell.text ? `Descrição: ${spell.text}` : null,
       spell.testAttributes?.length ? `Par de atributos do teste: ${attributePairLabel(spell.testAttributes as string[])}` : spell.testAttribute ? `Atributo do teste: ${attributeAbbreviations[spell.testAttribute as keyof typeof attributeAbbreviations] ?? 'Atributo n\u00e3o informado'}` : null, spell.target ? `Alvo: ${spell.target}` : null,
       spell.duration ? `Duração: ${spell.duration}` : null, spell.damageType ? `Tipo de dano: ${damageTypes.find(([code]) => code === spell.damageType)?.[1] ?? 'Tipo de dano n\u00e3o informado'}` : null,
       spell.effect && spell.effect !== spell.text ? `Efeito: ${spell.effect}` : null].filter(Boolean).join('\n').replace(/\bRA\b/g, '[RA]') || null })),
   };
   return createElement('div', null,
-    createElement(FabulaUltimaViewer as any, { ...props, structuredPowers: document.powers, displayPowers, record: { ...props.record, document: { ...displayDocument, traits: allPowers, schemaVersion: 1 } } }));
+    createElement(FabulaUltimaViewer as any, { ...props, structuredPowers: document.powers, structuredAttacks: document.attacks, structuredSpells: document.spells, displayPowers, record: { ...props.record, document: { ...displayDocument, traits: allPowers, schemaVersion: 1 } } }));
 }
 
 function FabulaUltimaV2Editor(props: import('../../../src/core/systems/system-module').SystemEditorProps<Monster>) {
@@ -50,7 +50,7 @@ function FabulaUltimaV2Editor(props: import('../../../src/core/systems/system-mo
   const [attacks, setAttacks] = useState<any[]>(() => structuredClone(currentDocument?.attacks ?? []));
   const [spells, setSpells] = useState<any[]>(() => structuredClone(currentDocument?.spells ?? []));
   const costsAreStructured = powers.every((power) => Number.isInteger(Number(power.budgetCost)) && Number(power.budgetCost) >= 1);
-  const used = costsAreStructured ? powers.reduce((sum, power) => sum + Number(power.budgetCost), 0) : undefined;
+  const used = costsAreStructured ? (currentDocument?.traits.length ?? 0) + (currentDocument?.legacyTraits.length ?? 0) + powers.reduce((sum, power) => sum + Number(power.budgetCost), 0) : undefined;
   const updateStructuredRow = (setter: typeof setAttacks, index: number, key: string, value: unknown, defaults: Record<string, unknown>) => setter((current) => {
     const rows = [...current];
     while (rows.length <= index) rows.push({ ...defaults });
@@ -79,7 +79,7 @@ function FabulaUltimaV2Editor(props: import('../../../src/core/systems/system-mo
         updateStructuredRow(setAttacks, index, key, value, { testAttributes: null, modifier: null, target: null, damageFormula: null, effect: null });
       },
       onStructuredSpellChange: (index: number, key: string, value: unknown) => {
-        updateStructuredRow(setSpells, index, key, value, { testAttribute: null, testAttributes: null, target: null, duration: null, damageType: null, effect: null, custom: false });
+        updateStructuredRow(setSpells, index, key, value, { testAttribute: null, testAttributes: null, modifier: null, target: null, duration: null, damageType: null, effect: null, custom: false });
       },
       onStructuredListChange: (list: 'attacks' | 'spells', sourceIndices: number[]) => {
         if (list === 'attacks') setAttacks((current) => sourceIndices.map((sourceIndex) => sourceIndex < 0 ? { testAttributes: null, modifier: null, target: null, damageFormula: null, effect: null } : structuredClone(current[sourceIndex] ?? { testAttributes: null, modifier: null, target: null, damageFormula: null, effect: null })));
@@ -88,7 +88,7 @@ function FabulaUltimaV2Editor(props: import('../../../src/core/systems/system-mo
       onSave: (document: FabulaUltimaMonsterDomainV1, image: string | null, remove: boolean) => props.onSave({ ...document,
       schemaVersion: 2, traits: [], legacyTraits: document.traits, powers,
       attacks: document.attacks.map((attack, index) => ({ ...attack, testAttributes: attacks[index]?.testAttributes ?? null, modifier: attacks[index]?.modifier ?? null, target: attacks[index]?.target ?? null, damageFormula: attacks[index]?.damageFormula ?? null, effect: attacks[index]?.effect ?? null })),
-      spells: document.spells.map((spell, index) => ({ ...spell, testAttribute: spells[index]?.testAttribute ?? null, testAttributes: spells[index]?.testAttributes ?? null, target: spells[index]?.target ?? null, duration: spells[index]?.duration ?? null, damageType: spells[index]?.damageType ?? null, effect: spells[index]?.effect ?? null, custom: spells[index]?.custom === true })),
+      spells: document.spells.map((spell, index) => ({ ...spell, testAttribute: spells[index]?.testAttribute ?? null, testAttributes: spells[index]?.testAttributes ?? null, modifier: spells[index]?.modifier ?? null, target: spells[index]?.target ?? null, duration: spells[index]?.duration ?? null, damageType: spells[index]?.damageType ?? null, effect: spells[index]?.effect ?? null, custom: spells[index]?.custom === true })),
     } as unknown as Monster, image, remove) }),
 
 );

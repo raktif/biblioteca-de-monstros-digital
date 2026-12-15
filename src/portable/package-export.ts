@@ -165,7 +165,7 @@ async function portableMonsterFiles(records: MonsterRecord[], packageKind: 'libr
       || source.schemaKey !== module.descriptor.monster.schemaKey
       || !Number.isInteger(source.schemaVersion)
       || !supportedVersions.includes(source.schemaVersion)) {
-      throw new Error(`PACKAGE_EXPORT_FAILED: cabeçalho de origem incompatível ou schema não suportado para ${source.name}.`);
+      throw new Error(`PACKAGE_EXPORT_FAILED: cabeçalho de origem incompatível ou schema não suportado para ${source.name} (sistema=${source.systemCode}, schema=${source.schemaKey}, versão=${source.schemaVersion}; suportadas=${supportedVersions.join(', ')}).`);
     }
     const validation = module.validateDocument(record.document);
     if (isValidationBlocking(validation)) throw new Error(`PACKAGE_EXPORT_FAILED: ${record.document.name} ${validation.issues.map((issue) => issue.path).join(',')}`);

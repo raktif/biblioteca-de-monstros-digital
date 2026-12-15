@@ -141,11 +141,11 @@ describe('Fábula Última FU-3 sheet interactions', () => {
     expect(screen.getByText(/Disponíveis: 4 · utilizados:/)).toBeTruthy();
   });
 
-  it('saves the ficha with Ctrl+S while an editor field has focus', () => {
+  it('does not trigger save with Ctrl+S', () => {
     const onSave = vi.fn();
     render(<systemModule.Editor initial={structuredClone(currentFixture) as FabulaUltimaMonsterDomainV2} initialImage={null} saving={false} serverError="" onCancel={vi.fn()} onSave={onSave} />);
     fireEvent.keyDown(window, { key: 's', ctrlKey: true });
-    expect(onSave).toHaveBeenCalledOnce();
+    expect(onSave).not.toHaveBeenCalled();
   });
 
   it('keeps the same spell toggle sequence valid when editing a v1 monster', () => {
@@ -527,11 +527,11 @@ describe('Fábula Última FU-3 sheet interactions', () => {
     expect(within(equipmentSection).queryByLabelText('Buscar no catálogo (nome ou código)')).toBeNull();
   });
 
-  it('submits with Ctrl+S from an editable field', () => {
+  it('does not submit with Ctrl+S from an editable field', () => {
     const onSave = vi.fn();
     const { container } = render(<FabulaUltimaEditor {...editorProps(onSave)} />);
     fireEvent.keyDown(container.querySelector('textarea')!, { key: 's', ctrlKey: true });
-    expect(onSave).toHaveBeenCalledOnce();
+    expect(onSave).not.toHaveBeenCalled();
   });
 
   it('confirms removal when a spell has a cost value even with blank name and text, and duplicates spells', () => {

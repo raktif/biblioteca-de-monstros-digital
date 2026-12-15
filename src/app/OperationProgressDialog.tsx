@@ -3,6 +3,7 @@ type Props = {
   currentMonsterName: string | null;
   completed: number;
   total: number;
+  percentage?: number;
   message: string;
   unit?: 'monstros' | 'pacotes';
   partIndex?: number;
@@ -14,8 +15,8 @@ type Props = {
   onCancel?: () => void;
 };
 
-export function OperationProgressDialog({ operation, currentMonsterName, completed, total, message, unit = 'monstros', partIndex, partCount, elapsedMs, estimatedBytes, savedBytes, peakHeapUsedBytes, onCancel }: Props) {
-  const percentage = total > 0 ? Math.min(99, Math.floor((completed / total) * 100)) : /compactando|finalizando/i.test(message) ? 99 : 0;
+export function OperationProgressDialog({ operation, currentMonsterName, completed, total, percentage: reportedPercentage, message, unit = 'monstros', partIndex, partCount, elapsedMs, estimatedBytes, savedBytes, peakHeapUsedBytes, onCancel }: Props) {
+  const percentage = reportedPercentage ?? (total > 0 ? Math.min(99, Math.floor((completed / total) * 100)) : /compactando|finalizando/i.test(message) ? 99 : 0);
   const count = `${completed} de ${total}`;
   const formatMb = (bytes: number) => `${(bytes / 1024 ** 2).toFixed(1)} MiB`;
 

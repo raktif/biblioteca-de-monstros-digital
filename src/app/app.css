@@ -340,6 +340,8 @@ body:has(.monster-sheet-overlay) { overflow: hidden; }
 
 /* Noite: verde profundo e ardósia preservam os tons naturais e o dourado da marca. */
 .app-shell[data-theme="night"] { color-scheme:dark; background:#111b19; }
+.app-shell[data-theme="night"] .monster-editor-overlay { background:#111b19; }
+.app-shell[data-theme="night"] .monster-editor { color:#d6e0d8; background:#1b2924; box-shadow:0 0 40px #0005; }
 .app-shell[data-theme="night"] .main-content { color:#d5ded8; }
 .app-shell[data-theme="night"] .sidebar { color:#d6e0d9; background:#10251f; }
 .app-shell[data-theme="night"] .brand-mark { color:#18352d; background:#d4b66d; }

@@ -45,6 +45,13 @@ export interface FabulaUltimaMonsterDomainV1 {
     light: Affinity;
     poison: Affinity;
   };
+  bonuses?: {
+    defense: '0/0' | '1/2' | '2/1' | '3/3' | '2/4' | '4/2';
+    initiative: boolean;
+    precision: boolean;
+    magic: boolean;
+    extraInitiative: number;
+  };
   equipment: Equipment[];
   attacks: Attack[];
   traits: TextEntry[];
@@ -87,6 +94,7 @@ export interface Equipment {
     'dagger' | 'arcane' | 'bow' | 'firearm' | 'throwing' | 'sword' | 'spear' | 'brawling' | 'flail' | 'heavy' | null;
   hands?: 1 | 2 | null;
   notes: FreeText;
+  price?: number | null;
 }
 export interface Attack {
   name: string;
@@ -108,6 +116,7 @@ export interface Spell {
     value: number | string | null;
   };
   text: FreeText;
+  offensive?: boolean;
 }
 export interface Phase {
   name: string;
