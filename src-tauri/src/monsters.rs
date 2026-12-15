@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use sqlx::{AssertSqlSafe, FromRow, QueryBuilder, Sqlite, SqlitePool};
+use tauri::Emitter;
 use time::{Duration, OffsetDateTime, format_description::well_known::Rfc3339};
 use unicode_normalization::{UnicodeNormalization, char::is_combining_mark};
 use uuid::Uuid;
@@ -50,6 +51,17 @@ pub struct PortableImportRecord {
 pub struct PortableImportBatchResult {
     pub library_id: String,
     pub monsters: Vec<MonsterDto>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PortableImportProgress {
+    pub phase: String,
+    pub completed: usize,
+    pub total: usize,
+    pub percentage: u8,
+    pub message: String,
+    pub current_monster_name: Option<String>,
 }
 
 struct PreparedPortableMonster {
@@ -522,6 +534,7 @@ async fn create_monster(
 
 #[tauri::command]
 pub async fn portable_import_batch(
+    app: tauri::AppHandle,
     state: tauri::State<'_, AppState>,
     library_id: Option<String>,
     library_name: Option<String>,
@@ -536,6 +549,30 @@ pub async fn portable_import_batch(
         system_code,
         library_image_data_url,
         records,
+        |phase, completed, total, name| {
+            let percentage = if total == 0 {
+                0
+            } else if phase == "preparing-images" {
+                (completed * 40 / total) as u8
+            } else {
+                40 + (completed * 59 / total) as u8
+            };
+            let _ = app.emit(
+                "portable-import-progress",
+                PortableImportProgress {
+                    phase: phase.to_owned(),
+                    completed,
+                    total,
+                    percentage,
+                    message: if phase == "preparing-images" {
+                        "Preparando monstros".to_owned()
+                    } else {
+                        "Gravando monstros".to_owned()
+                    },
+                    current_monster_name: name,
+                },
+            );
+        },
     )
     .await
 }
@@ -547,6 +584,7 @@ async fn portable_import_batch_service(
     system_code: String,
     library_image_data_url: Option<String>,
     records: Vec<PortableImportRecord>,
+    mut on_progress: impl FnMut(&str, usize, usize, Option<String>),
 ) -> AppResult<PortableImportBatchResult> {
     if records.len() > 10_000 {
         return Err(AppError::new(
@@ -608,8 +646,9 @@ async fn portable_import_batch_service(
         id
     };
 
-    let mut prepared = Vec::<PreparedPortableMonster>::with_capacity(records.len());
-    for record in records {
+    let total = records.len();
+    let mut prepared = Vec::<PreparedPortableMonster>::with_capacity(total);
+    for (index, record) in records.into_iter().enumerate() {
         let mut document = record.document;
         let status = document
             .get("status")
@@ -752,6 +791,12 @@ async fn portable_import_batch_service(
             image,
             now,
         });
+        on_progress(
+            "preparing-images",
+            index + 1,
+            total,
+            Some(prepared.last().expect("just pushed").name.clone()),
+        );
     }
 
     let mut transaction = match pool.begin().await {
@@ -780,7 +825,7 @@ async fn portable_import_batch_service(
             return Err(error.into());
         }
     }
-    for item in &prepared {
+    for (index, item) in prepared.iter().enumerate() {
         let result = sqlx::query("INSERT INTO monsters (id, library_id, name, sort_name, status, schema_key, schema_version, document_json, image_path, thumbnail_path, image_hash, image_width, image_height, content_hash, created_at, updated_at, row_version) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)")
             .bind(&item.id).bind(&library_id).bind(&item.name).bind(&item.sort_name).bind(&item.status)
             .bind(item.document.get("schemaKey").and_then(Value::as_str).ok_or_else(invalid_document)?)
@@ -804,6 +849,12 @@ async fn portable_import_batch_service(
             }
             return Err(error);
         }
+        on_progress(
+            "importing-records",
+            index + 1,
+            total,
+            Some(item.name.clone()),
+        );
     }
     for index in 0..staged.len() {
         if let Err(error) = staged[index].apply() {
@@ -2507,6 +2558,7 @@ mod tests {
                 .fetch_one(&pool)
                 .await
                 .unwrap();
+        let mut failed_batch_progress = Vec::new();
         let batch_error = super::portable_import_batch_service(
             &state,
             Some(library_id.to_owned()),
@@ -2523,10 +2575,17 @@ mod tests {
                     image_data_url: None,
                 },
             ],
+            |phase, completed, total, _| {
+                failed_batch_progress.push((phase.to_owned(), completed, total));
+            },
         )
         .await
         .unwrap_err();
         assert_eq!(batch_error.code, "MONSTER_SCHEMA_INVALID");
+        assert_eq!(
+            failed_batch_progress,
+            [("preparing-images".to_owned(), 1, 2)]
+        );
         assert_eq!(
             sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM monsters WHERE library_id = ?")
                 .bind(library_id)
@@ -2537,6 +2596,7 @@ mod tests {
             "a failed batch must not partially commit a prior successful v1-to-v2 migration"
         );
 
+        let mut successful_batch_progress = Vec::new();
         let imported = super::portable_import_batch_service(
             &state,
             Some(library_id.to_owned()),
@@ -2547,9 +2607,19 @@ mod tests {
                 document: valid_batch_document,
                 image_data_url: None,
             }],
+            |phase, completed, total, _| {
+                successful_batch_progress.push((phase.to_owned(), completed, total));
+            },
         )
         .await
         .unwrap();
+        assert_eq!(
+            successful_batch_progress,
+            [
+                ("preparing-images".to_owned(), 1, 1),
+                ("importing-records".to_owned(), 1, 1),
+            ]
+        );
         let imported_document = &imported.monsters[0].document;
         assert_eq!(imported_document["schemaVersion"], 2);
         assert_eq!(imported_document["migrationMarker"], "migrated-v1-to-v2");

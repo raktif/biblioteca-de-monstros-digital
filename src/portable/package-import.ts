@@ -11,6 +11,7 @@ import { isValidationBlocking, validationInfos, validationWarnings } from '../co
 import { registeredSystems } from '../generated/system-registry';
 import type { RpgSystemModule } from '../core/systems/system-module';
 import { invoke, isTauri } from '@tauri-apps/api/core';
+import { listen } from '@tauri-apps/api/event';
 import { parseStrictJson } from './strict-json';
 import { inspectZipDirectory } from './zip-directory';
 
@@ -230,7 +231,9 @@ export async function inspectPortableFile(file: File, targetLibraryId?: string, 
   catch (error) { throw new Error(`PACKAGE_IMPORT_FAILED: MODULE_LOAD ${error instanceof Error ? error.message : ''}`); }
   if (typedManifest.formatVersion === 2) {
     if (module.descriptor.monster.schemaKey !== typedManifest.schemaKey) throw new Error('PACKAGE_SCHEMA_KEY_UNSUPPORTED');
-    if (!module.descriptor.monster.supportedSchemaVersions.includes(typedManifest.schemaVersion)) throw new Error('PACKAGE_SCHEMA_VERSION_UNSUPPORTED');
+    if (!module.descriptor.monster.supportedSchemaVersions.includes(typedManifest.schemaVersion)) {
+      throw new Error(`PACKAGE_SCHEMA_VERSION_UNSUPPORTED: ${typedManifest.schemaKey} ${typedManifest.schemaVersion}; suportadas: ${module.descriptor.monster.supportedSchemaVersions.join(', ')}`);
+    }
     if (!module.descriptor.portable.readFormatVersions.includes(2)) throw new Error('PACKAGE_FORMAT_UNSUPPORTED');
   } else if (!module.descriptor.portable.readFormatVersions.includes(1)) throw new Error('PACKAGE_FORMAT_UNSUPPORTED');
 
@@ -333,7 +336,7 @@ export async function inspectPortableFile(file: File, targetLibraryId?: string, 
 
 export function cancelPortableImport(planId: string): void { plans.delete(planId); }
 
-export async function executePortableImport(options: { planId: string; targetLibraryId?: string; createLibrary?: boolean }, expectedKind: 'library' | 'monster', onMonster?: (name: string, completed: number, total: number) => void, progressOffset = 0, progressTotal = 0): Promise<ImportReport> {
+export async function executePortableImport(options: { planId: string; targetLibraryId?: string; createLibrary?: boolean }, expectedKind: 'library' | 'monster', onMonster?: (name: string, completed: number, total: number) => void, progressOffset = 0, progressTotal = 0, onNativeProgress?: (progress: ImportProgress) => void): Promise<ImportReport> {
   const plan = plans.get(options.planId);
   if (!plan) throw new Error('O pacote expirou. Selecione-o novamente para inspecionar.');
   if (plan.manifest.packageKind !== expectedKind) throw new Error(`Este pacote é do tipo ${plan.manifest.packageKind}; abra o fluxo de importação correspondente.`);
@@ -345,13 +348,14 @@ export async function executePortableImport(options: { planId: string; targetLib
     if (isTauri()) {
       const createsLibrary = plan.manifest.packageKind === 'library' && options.createLibrary !== false;
       if (createsLibrary && !plan.library) throw new Error('PACKAGE_LIBRARY_INVALID');
+      const recordLibraryId = libraryId ?? crypto.randomUUID();
       const records = plan.monsters.map((item) => {
         const envelope = structuredClone(item.envelope);
         envelope.monster.name = item.finalName;
         return preparePortableMonsterRecord(
           envelope,
           plan.module,
-          { monsterId: crypto.randomUUID(), libraryId: libraryId ?? '', now: new Date().toISOString(), nextId: () => crypto.randomUUID() },
+          { monsterId: crypto.randomUUID(), libraryId: recordLibraryId, now: new Date().toISOString(), nextId: () => crypto.randomUUID() },
           imageDataUrl(item.envelope.monster.image, plan.files),
         );
       });
@@ -362,17 +366,20 @@ export async function executePortableImport(options: { planId: string; targetLib
         plan.warnings.push(...validationWarnings(validation).map((message) => `${entryPath}: ${message}`));
         plan.infos.push(...validationInfos(validation).map((message) => `${entryPath}: ${message}`));
       }
-      const batch = await invoke<{ libraryId: string; monsters: MonsterRecord[] }>('portable_import_batch', {
-        libraryId: createsLibrary ? null : libraryId,
-        libraryName: createsLibrary ? plan.finalLibraryName ?? plan.library?.library.name : null,
-        systemCode: plan.manifest.systemCode,
-        libraryImageDataUrl: createsLibrary && plan.library ? imageDataUrl(plan.library.library.image, plan.files) : null,
-        records,
-      });
+      const stopListening = await listen<ImportProgress>('portable-import-progress', ({ payload }) => onNativeProgress?.(payload));
+      let batch: { libraryId: string; monsters: MonsterRecord[] };
+      try {
+        batch = await invoke<{ libraryId: string; monsters: MonsterRecord[] }>('portable_import_batch', {
+          libraryId: createsLibrary ? null : libraryId,
+          libraryName: createsLibrary ? plan.finalLibraryName ?? plan.library?.library.name : null,
+          systemCode: plan.manifest.systemCode,
+          libraryImageDataUrl: createsLibrary && plan.library ? imageDataUrl(plan.library.library.image, plan.files) : null,
+          records,
+        });
+      } finally { stopListening(); }
       libraryId = batch.libraryId;
       createdMonsters.push(...batch.monsters);
       if (createsLibrary) createdLibrary = (await listLibraries()).find((library) => library.id === batch.libraryId) ?? null;
-      for (const [index, item] of plan.monsters.entries()) onMonster?.(item.finalName, progressOffset + index + 1, progressTotal);
     } else {
     if (plan.manifest.packageKind === 'library' && options.createLibrary !== false) {
       if (!plan.library) throw new Error('PACKAGE_LIBRARY_INVALID');
@@ -491,11 +498,18 @@ export async function executePortableImportBatch(items: Array<{ planId: string; 
   try {
     for (const item of items) {
       const plan = plans.get(item.planId)!;
+      const progressOffset = importedMonsters;
       onProgress?.({ phase: 'importing-records', completed: importedMonsters, total: totalMonsters, message: 'Importando monstros', currentMonsterName: plan.monsters[0]?.finalName ?? null });
       completed.push(await executePortableImport(item, expectedKind, (name, count, total) => {
         importedMonsters = count;
         onProgress?.({ phase: 'importing-records', completed: count, total, message: 'Importando monstro', currentMonsterName: name });
-      }, importedMonsters, totalMonsters));
+      }, importedMonsters, totalMonsters, (progress) => {
+        onProgress?.({
+          ...progress,
+          completed: progressOffset + (progress.completed ?? 0),
+          total: totalMonsters,
+        });
+      }));
     }
   } catch (error) {
     try { await rollbackPortableImports(completed); }

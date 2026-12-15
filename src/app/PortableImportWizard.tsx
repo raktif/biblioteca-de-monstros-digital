@@ -43,7 +43,7 @@ export function PortableImportWizard({ mode, targetLibraryId, onCancel, onComple
         plansRef.current.push(result.planId);
         rows.push({ ...item, ...result, selected: true });
       } catch (reason) {
-        rows.push({ ...item, selected: true, error: (reason as { message?: string })?.message ?? 'Não foi possível validar este pacote.' });
+        rows.push({ ...item, selected: true, error: errorMessage(reason, 'Não foi possível validar este pacote.') });
       }
       setProgress({ phase: 'checking-files', completed: index + 1, total: packages.length, message: 'Validando pacotes', currentMonsterName: null });
     }
@@ -94,6 +94,6 @@ export function PortableImportWizard({ mode, targetLibraryId, onCancel, onComple
     {previews.length > 0 && <div className="portable-preview-table"><table><caption>Prévia dos monstros a importar</caption><thead><tr><th>Pacote</th><th>Nome no pacote</th><th>Nome após importar</th><th>Estado</th></tr></thead><tbody>{previews.map((item, index) => <tr key={`${index}-${item.fileName}-${item.sourceName}`}><td>{item.fileName}</td><td>{item.sourceName}</td><td>{item.finalName}</td><td>{item.status === 'archived' ? 'Arquivado' : 'Ativo'}</td></tr>)}</tbody></table></div>}
     {progress && !busy && <p className="portable-progress" role="status" aria-live="polite">{phaseLabels[progress.phase]}</p>}{error && <p className="form-error" role="alert">{error}</p>}
     <div className="dialog-actions"><button type="button" className="secondary-button" onClick={onCancel} disabled={busy}>Cancelar</button>{!packages.some((item) => item.inspection) ? <button type="button" className="primary-button" onClick={() => void inspect()} disabled={!packages.length || packages.some((item) => item.error) || busy}>Validar pacotes</button> : <button type="button" className="primary-button" onClick={() => void execute()} disabled={!canImport || busy}>Importar {selected.length} pacote(s)</button>}</div>
-    {busy && progress && <OperationProgressDialog operation="importação" currentMonsterName={progress.currentMonsterName ?? null} completed={progress.completed ?? 0} total={progress.total ?? 0} message={progress.message} unit={progress.phase === 'checking-files' ? 'pacotes' : 'monstros'} />}
+    {busy && progress && <OperationProgressDialog operation="importação" currentMonsterName={progress.currentMonsterName ?? null} completed={progress.completed ?? 0} total={progress.total ?? 0} percentage={progress.percentage} message={progress.message} unit={progress.phase === 'checking-files' ? 'pacotes' : 'monstros'} />}
   </section>;
 }
