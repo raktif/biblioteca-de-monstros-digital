@@ -90,6 +90,44 @@
 .fu-die-control span { display:grid; min-width:48px; min-height:42px; place-items:center; padding:0 10px; border:1px solid var(--fu-line); border-radius:3px; color:var(--fu-ink); background:var(--fu-surface); font-weight:700; }
 .fu-die-control input:checked + span { color:#fff; border-color:var(--fu-green); background:var(--fu-green); }
 .fu-die-control input:focus-visible + span { outline:3px solid var(--fu-focus); outline-offset:2px; }
+.fu-attribute-section > fieldset { grid-template-columns:minmax(0,1fr); }
+.fu-attribute-section > fieldset > .fu-attribute-slider-list { display:grid; grid-column:1/-1; grid-template-columns:minmax(0,1fr); gap:8px; padding:18px 22px 12px; border:1px solid var(--fu-line); border-radius:4px; background:var(--fu-editor-row); }
+.fu-attribute-slider { grid-template-columns:125px minmax(0,1fr); align-items:center; column-gap:16px; }
+.fu-attribute-slider > label { grid-column:1; grid-row:1; color:var(--fu-ink); font-size:17px; font-weight:700; }
+.fu-attribute-slider > input { grid-column:2; grid-row:1; height:30px; }
+.fu-attribute-ticks { display:flex; justify-content:space-between; margin: -4px 0 0 141px; font-size:14px; }
+.fu-slider-control { display:grid; min-width:0; gap:5px; color:var(--fu-ink); }
+.fu-slider-control > label { display:flex; align-items:center; justify-content:space-between; gap:8px; color:var(--fu-ink); font-size:13px; font-weight:700; }
+.fu-slider-value { color:var(--fu-green); font-variant-numeric:tabular-nums; }
+.fu-attribute-name { color:var(--fu-muted); }
+.fu-slider-control input[type="range"] { width:100%; height:22px; margin:0; accent-color:var(--fu-green); cursor:pointer; }
+.fu-slider-control input[type="range"]:focus-visible { outline:3px solid var(--fu-focus); outline-offset:3px; }
+.fu-slider-ticks { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); color:var(--fu-muted); font-size:11px; text-align:center; }
+.fu-slider-ticks > span:first-child { text-align:left; }
+.fu-slider-ticks > span:last-child { text-align:right; }
+.fu-editor-section > fieldset > .fu-affinity-editor-grid { display:grid; grid-column:1/-1; grid-template-columns:minmax(0,1fr); gap:9px; padding:18px 20px 14px; border:1px solid var(--fu-line); border-radius:4px; background:var(--fu-editor-row); }
+.fu-affinity-slider { grid-template-columns:125px minmax(0,1fr); align-items:center; column-gap:16px; }
+.fu-affinity-slider > label { grid-column:1; grid-row:1; justify-content:flex-start; color:var(--fu-ink); font-size:16px; font-weight:700; }
+.fu-affinity-slider > input { grid-column:2; grid-row:1; height:30px; }
+.fu-affinity-scale { position:relative; display:block; height:1.25em; margin:0 8px 0 149px; font-size:12px; line-height:1.25; }
+.fu-affinity-scale > span { position:absolute; top:0; white-space:nowrap; text-align:center; transform:translateX(-50%); }
+.fu-affinity-scale > span:nth-child(1) { left:0; }
+.fu-affinity-scale > span:nth-child(2) { display:none; }
+.fu-affinity-scale > span:nth-child(3) { left:50%; }
+.fu-affinity-scale > span:nth-child(4) { left:75%; }
+.fu-affinity-scale > span:nth-child(5) { left:100%; }
+.fu-affinity-name { display:flex; align-items:center; gap:7px; }
+.fu-affinity-slider .fu-affinity-icon { display:inline-block; min-width:22px; font-family:'Fabula Ultima Icons',sans-serif; font-size:22px; line-height:1; }
+.fu-affinity-slider.fu-affinity-physical .fu-affinity-icon { color:#756052; }
+.fu-affinity-slider.fu-affinity-air .fu-affinity-icon { color:#829309; }
+.fu-affinity-slider.fu-affinity-bolt .fu-affinity-icon { color:#d9aa24; }
+.fu-affinity-slider.fu-affinity-dark .fu-affinity-icon { color:#d52842; }
+.fu-affinity-slider.fu-affinity-earth .fu-affinity-icon { color:#8a765e; }
+.fu-affinity-slider.fu-affinity-fire .fu-affinity-icon { color:#df6b2f; }
+.fu-affinity-slider.fu-affinity-ice .fu-affinity-icon { color:#65a7c0; }
+.fu-affinity-slider.fu-affinity-light .fu-affinity-icon { color:#e5bf38; }
+.fu-affinity-slider.fu-affinity-poison .fu-affinity-icon { color:#ad4d83; }
+.fu-affinity-slider .field-error { grid-column:1/-1; }
 .fu-editor-advanced { overflow:hidden; border:1px solid var(--fu-line); border-radius:4px; background:var(--fu-editor-surface); }
 .fu-editor-advanced > summary { padding:12px 16px; color:#fff; background:var(--fu-green); font-weight:750; cursor:pointer; }
 .fu-editor-advanced > fieldset { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr)); gap:14px; margin:0; padding:16px; border:0; }
