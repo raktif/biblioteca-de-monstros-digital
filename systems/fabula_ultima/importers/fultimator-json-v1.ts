@@ -1,6 +1,8 @@
 import type { ExternalImportResult, ExternalImporter, ExternalImportSource, ValidationIssue } from '../../../src/core/systems/system-module';
 import { parseStrictJson } from '../../../src/core/systems/strict-json';
 import type { FabulaUltimaMonsterDomainV1 } from '../web/generated/monster-v1';
+import type { FabulaUltimaMonsterDomainV2 } from '../web/generated/monster-v2';
+import { migrateFabulaUltimaDocument } from '../web/migration';
 import validMonster from '../fixtures/valid-monster.json';
 import equipmentCatalog from '../catalogs/v1/equipment.json';
 
@@ -15,6 +17,7 @@ const maxUnmappedValueBytes = 4096;
 
 type JsonRecord = Record<string, unknown>;
 type Monster = FabulaUltimaMonsterDomainV1;
+type MonsterV2 = FabulaUltimaMonsterDomainV2;
 type UnmappedSourceValue = NonNullable<Monster['sourceMetadata']>['unmapped'][number];
 type ImportReport = ExternalImportResult<Monster>;
 
@@ -163,6 +166,21 @@ function parseInteger(value: unknown, path: string, min: number, max: number): n
   return number;
 }
 
+function nonNegativeInteger(value: unknown): number | null {
+  const number = typeof value === 'number' ? value : typeof value === 'string' && /^\d+$/.test(value.trim()) ? Number(value) : NaN;
+  return Number.isSafeInteger(number) && number >= 0 ? number : null;
+}
+
+function powerIncrementCount(value: unknown): number | null {
+  const amount = nonNegativeInteger(value);
+  return amount !== null && amount % 10 === 0 && amount <= 1000 ? amount / 10 : null;
+}
+
+function extraPowerCounts(extra: unknown): { hp: number; mp: number } {
+  if (!isRecord(extra)) return { hp: 0, mp: 0 };
+  return { hp: powerIncrementCount(extra.hp) ?? 0, mp: powerIncrementCount(extra.mp) ?? 0 };
+}
+
 function parseDie(value: unknown, path: string): Monster['attributes']['might'] {
   const die = parseInteger(value, path, 6, 12);
   if (die !== 6 && die !== 8 && die !== 10 && die !== 12) throw new Error(`FULTIMATOR_FIELD_INVALID: ${path}`);
@@ -181,7 +199,7 @@ function normalizedName(value: string): string {
   return value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[\s_-]+/g, '').toLocaleLowerCase('en-US');
 }
 
-function catalogReference(kind: 'armor' | 'weapon', name: string): string | null {
+function catalogReference(kind: 'armor' | 'weapon' | 'shield', name: string): string | null {
   const normalized = normalizedName(name);
   return equipmentCatalog.items.find((item) => item.kind === kind && normalizedName(item.name) === normalized)?.code
     ?? equipmentNames.find((item) => item.kind === kind && item.aliases.some((alias) => normalizedName(alias) === normalized))?.code
@@ -225,12 +243,11 @@ function addUnmapped(path: string, value: unknown, unmapped: UnmappedSourceValue
   warnings.push(issue('FULTIMATOR_FIELD_UNMAPPED', path, 'Campo externo preservado sem interpretação mecânica.'));
 }
 
-function parseTraits(value: unknown, warnings: ValidationIssue[]): Monster['traits'] {
+function parseTraits(value: unknown): Monster['traits'] {
   let entries: string[];
   if (typeof value === 'string') entries = value.split(',').map((entry) => entry.trim()).filter(Boolean);
   else if (Array.isArray(value) && value.every((entry) => typeof entry === 'string')) entries = value.map((entry) => entry.trim()).filter(Boolean);
   else throw new Error('FULTIMATOR_FIELD_INVALID: /traits');
-  if (entries.length === 3) warnings.push(issue('FULTIMATOR_TRAIT_COUNT_REVIEW', '/traits', 'A amostra contém três Traços; confira a quantidade conforme as regras da mesa.', 'warning'));
   return entries.map((name) => ({ name, text: null }));
 }
 
@@ -283,7 +300,7 @@ function mapEquipment(value: unknown, kind: 'armor' | 'weapon' | 'shield', path:
     addUnmapped(path, value, unmapped, warnings, budget);
     return null;
   }
-  const itemCode = kind === 'shield' ? null : catalogReference(kind, name);
+  const itemCode = catalogReference(kind, name);
   const record = isRecord(value) ? value : null;
   if (record) {
     for (const key of Object.keys(record)) {
@@ -291,7 +308,13 @@ function mapEquipment(value: unknown, kind: 'armor' | 'weapon' | 'shield', path:
       const shieldEquipmentKeys = kind === 'shield' ? ['category', 'hands', 'cost'] : [];
       if (![...commonEquipmentKeys, ...shieldEquipmentKeys].includes(key)) {
         if (kind === 'shield' && ['def', 'defbonus', 'mdef', 'mdefbonus', 'init'].includes(key)) continue;
-        if ((path === '/weapon' || path.endsWith('/weapon')) && key === 'damage') warnings.push(issue('FULTIMATOR_WEAPON_DAMAGE_UNRESOLVED', `${path}/${key}`, 'O valor de dano foi preservado sem somar bônus de nível.'));
+        if ((path === '/weapon' || path.endsWith('/weapon')) && key === 'damage') {
+          const damage = record[key];
+          const mappedDamage = typeof damage === 'number'
+            ? Number.isSafeInteger(damage) && damage >= 0
+            : typeof damage === 'string' && /^\d+$/.test(damage.trim()) && Number.isSafeInteger(Number(damage));
+          if (mappedDamage) continue;
+        }
         addUnmapped(`${path}/${key}`, record[key], unmapped, warnings, budget);
       }
     }
@@ -301,7 +324,7 @@ function mapEquipment(value: unknown, kind: 'armor' | 'weapon' | 'shield', path:
   const rawCategory = typeof record?.category === 'string' ? record.category.trim().toLocaleLowerCase('en-US') : '';
   const category = categories.find((candidate) => candidate === rawCategory) ?? null;
   const hands = record?.hands === 1 || record?.hands === 2 ? record.hands : null;
-  const shieldStats = kind === 'shield' && record ? [
+  const shieldStats = kind === 'shield' && !itemCode && record ? [
     ['defbonus', 'Bônus DEF'], ['mdefbonus', 'Bônus DEF.M'], ['def', 'DEF'], ['mdef', 'DEF.M'], ['init', 'Iniciativa'],
   ].flatMap(([key, label]) => record[key] === undefined ? [] : [`${label}: ${String(record[key])}`]).join('; ') : '';
   const cost = Number.isSafeInteger(record?.cost) && (record?.cost as number) >= 0 ? record?.cost as number : null;
@@ -497,6 +520,7 @@ function mappedDocument(source: JsonRecord, context: Parameters<ExternalImporter
   if (!name || name.length > 200) throw new Error('FULTIMATOR_FIELD_INVALID: /name');
   const level = parseInteger(source.lvl, '/lvl', 5, 60);
   let importedDefenseBonus: NonNullable<Monster['bonuses']>['defense'] | undefined;
+  let importedExtraInitiative = 0;
   const speciesMap: Record<string, Monster['species']> = { construct: 'construct', demon: 'demon', elemental: 'elemental', beast: 'beast', humanoid: 'humanoid', monster: 'monster', undead: 'undead', plant: 'plant' };
   const speciesKey = typeof source.species === 'string' ? source.species.trim().toLocaleLowerCase('en-US') : '';
   const species = speciesMap[speciesKey];
@@ -531,7 +555,7 @@ function mappedDocument(source: JsonRecord, context: Parameters<ExternalImporter
     will: parseDie(source.attributes.will, '/attributes/will'),
   };
 
-  const traits = parseTraits(source.traits, warnings);
+  const traits = parseTraits(source.traits);
   const traitSummary = traits.map(({ name }) => name).join(', ');
   const affinities = mapAffinities(source.affinities, unmapped, warnings, budget);
   const conditionImmunities = mapImmunities(source.immunities, unmapped, warnings, budget);
@@ -576,11 +600,32 @@ function mappedDocument(source: JsonRecord, context: Parameters<ExternalImporter
   if (typeof source.imgurl === 'string' && source.imgurl.trim() && !source.imgurl.startsWith('data:')) infos.push(issue('FULTIMATOR_REMOTE_IMAGE_IGNORED', '/imgurl', 'A imagem remota não foi buscada; selecione uma imagem local após a prévia.', 'info'));
     if (source.extra !== undefined) {
     if (isRecord(source.extra)) {
+      const handledKeys = new Set<string>();
+      for (const key of ['hp', 'mp'] as const) {
+        const value = source.extra[key];
+        if (value === undefined) continue;
+        if (powerIncrementCount(value) !== null) handledKeys.add(key);
+        else {
+          warnings.push(issue('FULTIMATOR_EXTRA_UNRESOLVED', `/extra/${key}`, 'O valor deve ser um múltiplo de 10 para corresponder aos incrementos de PV ou PM.'));
+          addUnmapped(`/extra/${key}`, value, unmapped, warnings, budget);
+          handledKeys.add(key);
+        }
+      }
+      if (source.extra.extrainit !== undefined) {
+        const value = nonNegativeInteger(source.extra.extrainit);
+        if (value !== null) {
+          importedExtraInitiative = value;
+          handledKeys.add('extrainit');
+        } else {
+          warnings.push(issue('FULTIMATOR_EXTRA_UNRESOLVED', '/extra/extrainit', 'O incremento de iniciativa precisa ser um inteiro não negativo.'));
+          addUnmapped('/extra/extrainit', source.extra.extrainit, unmapped, warnings, budget);
+          handledKeys.add('extrainit');
+        }
+      }
       const rawDef = source.extra.def;
       const rawMagicDef = source.extra.mDef;
-      const parseBonus = (value: unknown) => typeof value === 'number' ? value : typeof value === 'string' && /^\d+$/.test(value.trim()) ? Number(value) : null;
-      const def = rawDef === undefined ? 0 : parseBonus(rawDef);
-      const magicDef = rawMagicDef === undefined ? 0 : parseBonus(rawMagicDef);
+      const def = rawDef === undefined ? 0 : nonNegativeInteger(rawDef);
+      const magicDef = rawMagicDef === undefined ? 0 : nonNegativeInteger(rawMagicDef);
       const defensePair = `${def}/${magicDef}`;
       if ((rawDef !== undefined || rawMagicDef !== undefined) && ['0/0', '1/2', '2/1', '3/3', '2/4', '4/2'].includes(defensePair)) {
         importedDefenseBonus = defensePair as NonNullable<Monster['bonuses']>['defense'];
@@ -591,6 +636,7 @@ function mappedDocument(source: JsonRecord, context: Parameters<ExternalImporter
       }
       for (const key of Object.keys(source.extra)) {
         const path = `/extra/${key}`;
+        if (handledKeys.has(key)) continue;
         if ((key === 'def' || key === 'mDef') && importedDefenseBonus) continue;
         if ((key === 'def' || key === 'mDef') && (rawDef !== undefined || rawMagicDef !== undefined)) continue;
         warnings.push(issue('FULTIMATOR_EXTRA_UNRESOLVED', path, 'Ajuste externo preservado sem aplicação aos cálculos.'));
@@ -642,7 +688,7 @@ function mappedDocument(source: JsonRecord, context: Parameters<ExternalImporter
     phases,
     notes: sourceNotes,
     sources: [{ title: 'Fultimator (JSON externo)', page: null, notes: null }],
-    ...(importedDefenseBonus ? { bonuses: { defense: importedDefenseBonus, initiative: template.bonuses?.initiative ?? false, precision: template.bonuses?.precision ?? false, magic: template.bonuses?.magic ?? false, extraInitiative: template.bonuses?.extraInitiative ?? 0 } } : {}),
+    ...(importedDefenseBonus || importedExtraInitiative > 0 ? { bonuses: { defense: importedDefenseBonus ?? template.bonuses?.defense ?? '0/0', initiative: template.bonuses?.initiative ?? false, precision: template.bonuses?.precision ?? false, magic: template.bonuses?.magic ?? false, extraInitiative: importedExtraInitiative } } : {}),
     ...(description !== undefined ? { description } : {}),
     ...(traitSummary ? { traitSummary } : {}),
     ...(language !== undefined ? { sourceLocale: language } : {}),
@@ -655,7 +701,7 @@ export function importFultimatorJsonV1(source: ExternalImportSource, context: Pa
   return mappedDocument(parseSource(source), context);
 }
 
-export const fultimatorJsonV1Importer: ExternalImporter<Monster> = {
+export const fultimatorJsonV1Importer: ExternalImporter<MonsterV2> = {
   descriptor: {
     id: fultimatorImporterId,
     displayName: 'Importar JSON do Fultimator',
@@ -663,5 +709,19 @@ export const fultimatorJsonV1Importer: ExternalImporter<Monster> = {
     mediaTypes: ['application/json'],
     maxFileBytes: maxSourceBytes,
   },
-  import: importFultimatorJsonV1,
+  import(source, context) {
+    const report = importFultimatorJsonV1(source, context);
+    const counts = extraPowerCounts(parseSource(source).extra);
+    return {
+      ...report,
+      monsters: report.monsters.map((document) => {
+        const migrated = migrateFabulaUltimaDocument(document, 1);
+        migrated.powers = [
+          ...Array.from({ length: counts.hp }, () => ({ name: 'Mais Pontos de Vida', text: '+10 PV máximos.', budgetCost: 1 })),
+          ...Array.from({ length: counts.mp }, () => ({ name: 'Conjurador (+10 PM)', text: '+10 PM máximos e um feitiço aprendido.', budgetCost: 1 })),
+        ];
+        return migrated;
+      }),
+    };
+  },
 };

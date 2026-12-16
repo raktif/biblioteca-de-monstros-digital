@@ -4,7 +4,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { createLibrary, deleteLibraryPermanently, listLibraries, moveLibraryToTrash } from '../../src/infrastructure/libraries';
 import { createMonster, getMonster, listMonsters } from '../../src/infrastructure/monsters';
 import { buildMonsterPackageFromRecord } from '../../src/portable/package-export';
-import { importFultimatorJsonV1 } from '../../systems/fabula_ultima/importers/fultimator-json-v1';
+import { fultimatorJsonV1Importer, importFultimatorJsonV1 } from '../../systems/fabula_ultima/importers/fultimator-json-v1';
 import { calculateFabulaUltima } from '../../systems/fabula_ultima/web/calculations';
 import cronos from '../../systems/fabula_ultima/fixtures/fultimator_six/cronos.json';
 import desertGoblin from '../../systems/fabula_ultima/fixtures/fultimator_six/goblin-desert-shooter.json';
@@ -36,9 +36,9 @@ describe('six supplied Fultimator samples acceptance', () => {
         expect(document.rank.kind).toBe(sourceRank?.startsWith('champion') ? 'champion' : sourceRank === 'elite' ? 'elite' : 'soldier');
         const expectations: Record<string, { species: string; rank: string; level: number; spells: number; stats: Record<string, number>; warning: string }> = {
           Cronos: { species: 'demon', rank: 'champion', level: 50, spells: 3, stats: { hp: 450, mp: 220, initiative: 13, defense: 8, magicDefense: 12 }, warning: 'FULTIMATOR_TARGET_DEFENSE_DERIVED' },
-          'Goblin do Deserto (Atirador)': { species: 'humanoid', rank: 'soldier', level: 10, spells: 0, stats: { hp: 60, mp: 40, initiative: 9, defense: 13, magicDefense: 11 }, warning: 'FULTIMATOR_WEAPON_DAMAGE_UNRESOLVED' },
-          'Goblin do Gelo': { species: 'humanoid', rank: 'soldier', level: 10, spells: 2, stats: { hp: 60, mp: 50, initiative: 8, defense: 8, magicDefense: 8 }, warning: 'FULTIMATOR_TRAIT_COUNT_REVIEW' },
-          'Golem alquímico': { species: 'construct', rank: 'champion', level: 15, spells: 0, stats: { hp: 180, mp: 90, initiative: 9, defense: 11, magicDefense: 9 }, warning: 'FULTIMATOR_TRAIT_COUNT_REVIEW' },
+          'Goblin do Deserto (Atirador)': { species: 'humanoid', rank: 'soldier', level: 10, spells: 0, stats: { hp: 60, mp: 40, initiative: 9, defense: 13, magicDefense: 11 }, warning: 'FULTIMATOR_TARGET_DEFENSE_DERIVED' },
+          'Goblin do Gelo': { species: 'humanoid', rank: 'soldier', level: 10, spells: 2, stats: { hp: 60, mp: 50, initiative: 8, defense: 10, magicDefense: 8 }, warning: 'FULTIMATOR_TARGET_DEFENSE_DERIVED' },
+          'Golem alquímico': { species: 'construct', rank: 'champion', level: 15, spells: 0, stats: { hp: 180, mp: 90, initiative: 9, defense: 11, magicDefense: 9 }, warning: 'FULTIMATOR_TARGET_DEFENSE_DERIVED' },
           Ira: { species: 'demon', rank: 'champion', level: 40, spells: 2, stats: { hp: 360, mp: 160, initiative: 11, defense: 8, magicDefense: 8 }, warning: 'FULTIMATOR_TARGET_DEFENSE_DERIVED' },
           'DREAD SERAPH of Dark': { species: 'demon', rank: 'elite', level: 30, spells: 1, stats: { hp: 220, mp: 70, initiative: 10, defense: 12, magicDefense: 10 }, warning: 'FULTIMATOR_TARGET_DEFENSE_DERIVED' },
         };
@@ -61,9 +61,15 @@ describe('six supplied Fultimator samples acceptance', () => {
           expect(document.equipment).toContainEqual(expect.objectContaining({ itemCode: 'weapon.shortbow.v1', name: 'Arco Curto' }));
           expect(document.attacks[1]?.text).not.toContain('Dano adicional: 5');
         }
+        if (source.name === 'Goblin do Gelo') {
+          expect(document.equipment).toContainEqual(expect.objectContaining({ kind: 'shield', itemCode: 'shield.bronze.v1', name: 'Escudo de Bronze', notes: null }));
+          expect(report.warnings?.some(({ code, path }) => code === 'FULTIMATOR_EQUIPMENT_CATALOG_UNKNOWN' && path === '/shield')).toBe(false);
+        }
         const calculation = calculateFabulaUltima(document);
         expect(calculation.stats).toMatchObject(expected.stats);
         expect(report.warnings?.map(({ code }) => code)).toContain(expected.warning);
+        expect(report.warnings?.map(({ code }) => code)).not.toContain('FULTIMATOR_TRAIT_COUNT_REVIEW');
+        expect(report.warnings?.map(({ code }) => code)).not.toContain('FULTIMATOR_WEAPON_DAMAGE_UNRESOLVED');
         const imageDataUrl = report.imageDataUrls?.[0] ?? null;
         if (imageDataUrl) expect(imageDataUrl).toMatch(/^data:image\/jpeg;base64,/);
         const saved = await createMonster(sourceLibrary.id, document, imageDataUrl);
@@ -99,5 +105,32 @@ describe('six supplied Fultimator samples acceptance', () => {
         if (library) { await moveLibraryToTrash(library); await deleteLibraryPermanently(library.id, library.name); }
       }
     }
+  });
+
+  it('maps Fultimator hp and mp extras to calculated powers without false validation warnings', async () => {
+    const source = { ...iceGoblin, extra: { ...iceGoblin.extra, extrainit: '0', hp: '10', mp: '10' } };
+    const report = await fultimatorJsonV1Importer.import({
+      fileName: 'goblin_do_gelo.json', mediaType: 'application/json', bytes: new TextEncoder().encode(JSON.stringify(source)),
+    }, { ...context, systemCode: 'fabula_ultima' });
+    const document = report.monsters[0]!;
+    expect(document.schemaVersion).toBe(2);
+    expect(document.powers).toEqual([
+      { name: 'Mais Pontos de Vida', text: '+10 PV máximos.', budgetCost: 1 },
+      { name: 'Conjurador (+10 PM)', text: '+10 PM máximos e um feitiço aprendido.', budgetCost: 1 },
+    ]);
+    expect(report.warnings?.map(({ path, code }) => `${code}:${path}`)).not.toEqual(expect.arrayContaining([
+      'FULTIMATOR_TRAIT_COUNT_REVIEW:/traits',
+      'FULTIMATOR_WEAPON_DAMAGE_UNRESOLVED:/weaponattacks/0/weapon/damage',
+      'FULTIMATOR_EXTRA_UNRESOLVED:/extra/extrainit',
+      'FULTIMATOR_EXTRA_UNRESOLVED:/extra/hp',
+      'FULTIMATOR_EXTRA_UNRESOLVED:/extra/mp',
+    ]));
+    const stats = calculateFabulaUltima({
+      ...document,
+      authoredPowerCount: document.legacyTraits.length + document.traits.length + document.powers.reduce((sum, power) => sum + power.budgetCost, 0),
+      hpPowerIncrements: document.powers.filter(({ name }) => name === 'Mais Pontos de Vida').reduce((sum, power) => sum + power.budgetCost, 0),
+      mpPowerIncrements: document.powers.filter(({ name }) => name === 'Conjurador (+10 PM)').reduce((sum, power) => sum + power.budgetCost, 0),
+    }).stats;
+    expect(stats).toMatchObject({ hp: 70, mp: 60, initiative: 8 });
   });
 });

@@ -104,7 +104,7 @@ describe('Fultimator JSON adapter v1', () => {
     expect(document.traits).toEqual([]);
     expect(document.actions).toContainEqual({ name: 'Voo', text: 'Pode voar sobre obstáculos.' });
     expect(document.notes).toContain('Aliados: Entra acompanhado por dois guardas.');
-    expect(document.equipment).toContainEqual(expect.objectContaining({ kind: 'shield', name: 'Escudo de Bronze', hands: 1 }));
+    expect(document.equipment).toContainEqual(expect.objectContaining({ kind: 'shield', itemCode: 'shield.bronze.v1', name: 'Escudo de Bronze', hands: 1, notes: null }));
     expect(document.attacks[0]?.damageExtra).toBe(true);
     expect(document.attacks[0]?.text).not.toContain('Dano adicional: 5');
     expect(document.attacks[0]?.text).toContain('Empurra o alvo.');
@@ -172,11 +172,11 @@ describe('Fultimator JSON adapter v1', () => {
       ...expected,
       traits: [],
       traitSummary: 'Bold, Commanding, Ruthless',
-      sourceMetadata: { ...expected.sourceMetadata, unmapped: expected.sourceMetadata.unmapped.filter(({ path }) => path !== '/weaponattacks/0/special') },
+      sourceMetadata: { ...expected.sourceMetadata, unmapped: expected.sourceMetadata.unmapped.filter(({ path }) => !['/weaponattacks/0/special', '/weaponattacks/0/weapon/damage', '/extra/hp'].includes(path)) },
     });
     expect(systemModule.validateDocument(document).valid).toBe(true);
     expect(report.warnings.map(({ path }) => path)).toEqual(expect.arrayContaining([
-      '/traits', '/weaponattacks/0/weapon/damage', '/extra/init', '/extra/precision', '/extra/hp', '/actions/0/spCost', '/weaponattacks/0/targetDefense',
+      '/extra/init', '/extra/precision', '/actions/0/spCost', '/weaponattacks/0/targetDefense',
     ]));
     expect(report.infos.map(({ path }) => path)).toEqual(expect.arrayContaining(['/published', '/publishedAt', '/searchString']));
     expect(document.actions).toEqual([
