@@ -404,7 +404,7 @@ fn is_animated_webp(bytes: &[u8]) -> bool {
 mod tests {
     use base64::{Engine as _, engine::general_purpose::STANDARD};
     use image::{DynamicImage, ImageFormat};
-    use std::io::Cursor;
+    use std::{fs, io::Cursor, path::Path};
 
     use super::NormalizedLibraryImage;
 
@@ -424,6 +424,26 @@ mod tests {
         assert_eq!(&image.thumbnail_bytes[8..12], b"WEBP");
     }
 
+    #[test]
+    fn image_pipeline_decodes_and_normalizes_embedded_fultimator_sample_images() {
+        let fixtures_dir = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../systems/fabula_ultima/fixtures/fultimator_six");
+        for name in [
+            "cronos.json",
+            "goblin-desert-shooter.json",
+            "goblin-ice.json",
+            "alchemical-golem.json",
+        ] {
+            let fixture = fs::read_to_string(fixtures_dir.join(name)).unwrap();
+            let document: serde_json::Value = serde_json::from_str(&fixture).unwrap();
+            let data_url = document["imgurl"].as_str().unwrap();
+            let image = NormalizedLibraryImage::from_data_url(data_url).unwrap();
+            assert!(image.width > 0, "{name} width");
+            assert!(image.height > 0, "{name} height");
+            assert_eq!(&image.main_bytes[..4], b"RIFF", "{name} main signature");
+            assert_eq!(&image.main_bytes[8..12], b"WEBP", "{name} main format");
+        }
+    }
     #[test]
     fn image_pipeline_rejects_unsupported_data_urls() {
         assert!(

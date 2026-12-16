@@ -32,6 +32,50 @@ const contrastRatio = (foreground: string, background: string) => {
 afterEach(cleanup);
 
 describe('Fábula Última FU-3 sheet interactions', () => {
+  it('saves a v2 spell modifier without passing it into the legacy validation draft', () => {
+    const onSave = vi.fn();
+    const initial = structuredClone(currentFixture) as FabulaUltimaMonsterDomainV2;
+    initial.attacks[0]!.damageFormula = 'RA + 4';
+    initial.spells = [{ name: 'Teste', cost: { kind: 'fixed', value: 5 }, text: null, testAttribute: null, testAttributes: null, target: null, duration: null, damageType: null, effect: null, custom: false, modifier: 2 }];
+    render(<systemModule.Editor initial={initial} initialImage={null} saving={false} serverError="" onCancel={vi.fn()} onSave={onSave} />);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Salvar ficha' }));
+
+    expect(onSave).toHaveBeenCalledOnce();
+    const saved = onSave.mock.calls[0]![0] as FabulaUltimaMonsterDomainV2;
+    expect(saved.spells[0]?.modifier).toBe(2);
+    expect(validateMonsterV2(saved)).toBe(true);
+  });
+
+  it('shows a visible form error when schema validation blocks saving', () => {
+    const invalid = structuredClone(monster) as FabulaUltimaMonsterDomainV1;
+    invalid.spells = [{ name: 'Teste', cost: { kind: 'fixed', value: 5 }, text: null }];
+    Object.assign(invalid.spells[0]!, { modifier: 2 });
+    const onSave = vi.fn();
+    render(<FabulaUltimaEditor {...editorProps(onSave)} initial={invalid} />);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Salvar ficha' }));
+
+    expect(onSave).not.toHaveBeenCalled();
+    expect(screen.getByRole('alert').textContent).toContain('Não foi possível salvar');
+  });
+
+  it('saves an attack after its optional Special text is cleared', () => {
+    const onSave = vi.fn();
+    const initial = structuredClone(currentFixture) as FabulaUltimaMonsterDomainV2;
+    initial.attacks[0]!.damageFormula = 'RA + 4';
+    initial.attacks[0]!.text = 'Efeito inicial';
+    render(<systemModule.Editor initial={initial} initialImage={null} saving={false} serverError="" onCancel={vi.fn()} onSave={onSave} />);
+
+    fireEvent.change(screen.getAllByLabelText('Especial')[0]!, { target: { value: '' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Salvar ficha' }));
+
+    expect(onSave).toHaveBeenCalledOnce();
+    const saved = onSave.mock.calls[0]![0] as FabulaUltimaMonsterDomainV2;
+    expect(saved.attacks[0]?.text).toBeNull();
+    expect(validateMonsterV2(saved)).toBe(true);
+  });
+
   it('shows power count and individual budget costs in the sheet and editor preview', () => {
     const document = structuredClone(currentFixture) as FabulaUltimaMonsterDomainV2;
     document.traits = [];

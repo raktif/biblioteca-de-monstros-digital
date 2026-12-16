@@ -17,6 +17,7 @@
     "earth": "neutral", "fire": "neutral", "ice": "neutral", "light": "neutral", "poison": "neutral"
   },
   "conditionImmunities": ["shaken"],
+  "bonuses": { "defense": "2/1", "initiative": false, "precision": false, "magic": false, "extraInitiative": 0 },
   "equipment": [
     { "kind": "armor", "itemCode": "armor.brigandine.v1", "name": "Brigandine", "category": null, "hands": null, "notes": null },
     { "kind": "weapon", "itemCode": "basic.waraxe", "name": "Waraxe", "category": "heavy", "hands": 2, "notes": null }
@@ -64,8 +65,6 @@
       { "path": "/weaponattacks/0/special", "rawJson": "[]" },
       { "path": "/actions/0/spCost", "rawJson": "\"1\"" },
       { "path": "/extra/init", "rawJson": "true" },
-      { "path": "/extra/def", "rawJson": "2" },
-      { "path": "/extra/mDef", "rawJson": "1" },
       { "path": "/extra/precision", "rawJson": "true" },
       { "path": "/extra/hp", "rawJson": "\"0\"" }
     ]

@@ -551,6 +551,9 @@
         },
         "effect": {
           "$ref": "#/$defs/freeText"
+        },
+        "damageExtra": {
+          "type": "boolean"
         }
       }
     },

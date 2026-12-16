@@ -487,6 +487,12 @@
             "null"
           ],
           "maxLength": 120
+        },
+        "damageExtra": {
+          "type": "boolean"
+        },
+        "damageFormula": {
+          "$ref": "#/$defs/freeText"
         }
       }
     },

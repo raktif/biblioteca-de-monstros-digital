@@ -29,7 +29,11 @@ impl MonsterSystemModule for FabulaUltimaModule {
         object.insert("legacyTraits".into(), legacy_traits);
         object.insert("powers".into(), Value::Array(vec![]));
         for attack in object.get_mut("attacks").and_then(Value::as_array_mut).into_iter().flatten() {
-            if let Some(item) = attack.as_object_mut() { for key in ["testAttributes", "modifier", "target", "damageFormula", "effect"] { item.insert(key.into(), Value::Null); } }
+            if let Some(item) = attack.as_object_mut() {
+                for key in ["testAttributes", "modifier", "target", "effect"] { item.entry(key).or_insert(Value::Null); }
+                item.entry("damageFormula").or_insert(Value::Null);
+                item.entry("damageExtra").or_insert(Value::Bool(false));
+            }
         }
         for spell in object.get_mut("spells").and_then(Value::as_array_mut).into_iter().flatten() {
             if let Some(item) = spell.as_object_mut() { for key in ["testAttribute", "target", "duration", "damageType", "effect"] { item.insert(key.into(), Value::Null); } }
@@ -64,5 +68,30 @@ impl MonsterSystemModule for FabulaUltimaModule {
             facets.extend(values.into_iter().map(|value| crate::systems::MonsterFacet { key: "affinity".into(), value: value.into() }));
         }
         Ok(MonsterProjection { secondary_label: Some(format!("Nível {level} · {species} · {rank}")), search_text, facets })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::MODULE;
+    use crate::systems::MonsterSystemModule;
+    use serde_json::json;
+
+    #[test]
+    fn v1_migration_preserves_imported_extra_damage_formula() {
+        let source = json!({
+            "traits": [],
+            "attacks": [
+                { "damageFormula": "RA + 13", "damageExtra": true },
+                {}
+            ]
+        });
+
+        let migrated = MODULE.migrate_document(source, 1).unwrap();
+
+        assert_eq!(migrated["attacks"][0]["damageFormula"], "RA + 13");
+        assert_eq!(migrated["attacks"][0]["damageExtra"], true);
+        assert!(migrated["attacks"][1]["damageFormula"].is_null());
+        assert_eq!(migrated["attacks"][1]["damageExtra"], false);
     }
 }

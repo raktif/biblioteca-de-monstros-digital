@@ -14,8 +14,31 @@ type Props = {
 };
 type Preview = { importer: RegisteredExternalImporter; result: ExternalImportResult; warnings: string[]; infos: string[] };
 
+const actionableWarningCodes = new Set([
+  'FULTIMATOR_IMAGE_INVALID', 'FULTIMATOR_AFFINITY_CONFLICT',
+  'FULTIMATOR_EQUIPMENT_UNMAPPED', 'FULTIMATOR_EQUIPMENT_CATALOG_UNKNOWN',
+  'FULTIMATOR_TARGET_DEFENSE_UNKNOWN', 'FULTIMATOR_TARGET_DEFENSE_AMBIGUOUS', 'FULTIMATOR_TARGET_DEFENSE_CONFLICT',
+  'FULTIMATOR_ATTACK_UNMAPPED', 'FULTIMATOR_ACTION_UNMAPPED', 'FULTIMATOR_SP_COST_UNRESOLVED',
+  'FULTIMATOR_SPELL_COST_UNRESOLVED', 'FULTIMATOR_PHASES_UNRESOLVED', 'FULTIMATOR_LANGUAGE_UNRESOLVED',
+  'FULTIMATOR_EXTRA_UNRESOLVED', 'FULTIMATOR_FIELD_UNKNOWN',
+]);
+
 function issueText(issue: { path: string; message: string }): string {
   return `${issue.path || '/'}: ${issue.message}`;
+}
+
+async function imageDataUrlDecodes(dataUrl: string): Promise<boolean> {
+  if (typeof createImageBitmap !== 'function') return false;
+  try {
+    const response = await fetch(dataUrl);
+    const blob = await response.blob();
+    const bitmap = await createImageBitmap(blob);
+    const valid = bitmap.width > 0 && bitmap.height > 0 && bitmap.width * bitmap.height <= 40_000_000;
+    bitmap.close();
+    return valid;
+  } catch {
+    return false;
+  }
 }
 
 function importErrorMessage(reason: unknown, fallback: string): string {
@@ -99,6 +122,16 @@ export function ExternalImportWizard({ registry, targetLibraryId, targetSystemCo
       if (result.monsters.some((document) => document.systemCode !== targetSystemCode || document.libraryId !== targetLibraryId)) {
         throw new Error('O importador devolveu uma ficha para outro sistema ou biblioteca.');
       }
+      const imageDataUrls = result.imageDataUrls ? [...result.imageDataUrls] : undefined;
+      const imageWarnings: string[] = [];
+      if (imageDataUrls) {
+        for (const [index, dataUrl] of imageDataUrls.entries()) {
+          if (dataUrl && !await imageDataUrlDecodes(dataUrl)) {
+            imageDataUrls[index] = null;
+            imageWarnings.push(`/${result.monsters[index]?.name ?? index}/imgurl: A imagem não pôde ser decodificada e será importada sem imagem.`);
+          }
+        }
+      }
       const existing = await listMonsters(targetLibraryId, 'all');
       if (requestToken.current !== token) return;
       const reserved = existing.map((item) => item.name);
@@ -111,9 +144,9 @@ export function ExternalImportWizard({ registry, targetLibraryId, targetSystemCo
       });
       setPreview({
         importer,
-        result: { ...result, monsters },
-        warnings: [...(result.warnings ?? []).map(issueText), ...renamedWarnings],
-        infos: (result.infos ?? []).map(issueText),
+        result: { ...result, monsters, ...(imageDataUrls ? { imageDataUrls } : {}) },
+        warnings: [...(result.warnings ?? []).filter((issue) => actionableWarningCodes.has(issue.code)).map(issueText), ...renamedWarnings, ...imageWarnings],
+        infos: [],
       });
     } catch (reason) {
       if (requestToken.current === token) setError(importErrorMessage(reason, 'O arquivo não pôde ser convertido.'));
@@ -126,8 +159,8 @@ export function ExternalImportWizard({ registry, targetLibraryId, targetSystemCo
     const infos = [...preview.infos];
     let importedMonsterCount = 0;
     try {
-      for (const document of preview.result.monsters) {
-        const saved = await createMonster(targetLibraryId, document, null, registry);
+      for (const [index, document] of preview.result.monsters.entries()) {
+        const saved = await createMonster(targetLibraryId, document, preview.result.imageDataUrls?.[index] ?? null, registry);
         importedMonsterCount += 1;
         warnings.push(...(saved.validationWarnings ?? []));
         infos.push(...(saved.validationInfos ?? []));
@@ -148,28 +181,28 @@ export function ExternalImportWizard({ registry, targetLibraryId, targetSystemCo
   }
 
   const selectedImporter = importers.find((item) => item.descriptor.id === selectedImporterId);
-  return <section className="dialog external-import-dialog" role="dialog" aria-modal="true" aria-labelledby="external-import-title">
+  return <section className="dialog portable-import-dialog external-import-dialog" role="dialog" aria-modal="true" aria-labelledby="external-import-title">
     <button type="button" className="dialog-close" onClick={onCancel} aria-label="Fechar" disabled={busy}>×</button>
-    <p className="kicker">IMPORTAÇÃO DE FONTE EXTERNA</p>
-    <h2 id="external-import-title">Importar JSON externo</h2>
-    <p className="dialog-copy">Escolha um arquivo JSON local. O conteúdo será analisado e exibido para conferência antes de ser salvo.</p>
-    <label>Arquivo JSON<input type="file" accept=".json,application/json" disabled={busy} onChange={(event) => { requestToken.current += 1; setBusy(false); setFile(event.currentTarget.files?.[0] ?? null); setPreview(null); setImporters([]); setError(''); setDiagnostics([]); }} /></label>
+    <p className="kicker">TRANSFERÊNCIA DE DADOS</p>
+    <h2 id="external-import-title">Importar monstros</h2>
+    <p className="dialog-copy">Escolha um arquivo JSON compatível. Confira a prévia antes de importar.</p>
+    <input className="portable-file-input" type="file" accept=".json,application/json" aria-label="Selecionar arquivo JSON" disabled={busy} onChange={(event) => { requestToken.current += 1; setBusy(false); setFile(event.currentTarget.files?.[0] ?? null); setPreview(null); setImporters([]); setError(''); setDiagnostics([]); }} />
+    <div className="portable-dropzone" onDragOver={(event) => event.preventDefault()} onDrop={(event) => { event.preventDefault(); const selected = event.dataTransfer.files[0]; if (selected) { requestToken.current += 1; setBusy(false); setFile(selected); setPreview(null); setImporters([]); setError(''); setDiagnostics([]); } }}>
+      <span className="portable-drop-icon" aria-hidden="true">↧</span><strong>{file?.name ?? 'Solte um arquivo JSON aqui'}</strong><small>{file ? 'Arquivo pronto para análise' : 'ou navegue pelas pastas do computador'}</small>
+      <button type="button" className="secondary-button" onClick={() => document.querySelector<HTMLInputElement>('.external-import-dialog input[type=file]')?.click()} disabled={busy}>Procurar arquivo</button>
+    </div>
     {importers.length > 1 && <label>Importador<select disabled={busy} value={selectedImporterId} onChange={(event) => { requestToken.current += 1; setBusy(false); setSelectedImporterId(event.target.value); setPreview(null); }}><option value="">Selecione</option>{importers.map((item) => <option key={item.descriptor.id} value={item.descriptor.id}>{item.descriptor.displayName}</option>)}</select></label>}
     {diagnostics.map((item, index) => <p className="field-hint" role="status" key={`${item.code}-${index}`}>{item.code}: {item.message}</p>)}
     {preview && <div className="external-import-preview">
       <h3>Prévia — {preview.importer.descriptor.displayName}</h3>
-      <ul>{preview.result.monsters.map((document, index) => {
-        const { id: _id, libraryId: _libraryId, systemCode: _systemCode, schemaKey: _schemaKey, schemaVersion: _schemaVersion,
-          contentHash: _contentHash, createdAt: _createdAt, updatedAt: _updatedAt, rowVersion: _rowVersion, ...previewData } = document;
-        return <li key={`${document.id}-${index}`}><strong>{document.name}</strong><span> · {document.systemCode}</span><details><summary>Dados convertidos</summary><pre>{JSON.stringify(previewData, null, 2)}</pre></details></li>;
-      })}</ul>
+      <ul>{preview.result.monsters.map((document, index) => <li key={`${document.id}-${index}`}><strong>{document.name}</strong></li>)}</ul>
       {preview.warnings.length > 0 && <section aria-label="Avisos da conversão"><h4>Avisos</h4><ul>{preview.warnings.map((message, index) => <li key={`${index}-${message}`} role="status">{message}</li>)}</ul></section>}
       {preview.infos.length > 0 && <section aria-label="Informações da conversão"><h4>Informações</h4><ul>{preview.infos.map((message, index) => <li key={`${index}-${message}`} role="status">{message}</li>)}</ul></section>}
       {preview.result.warnings?.some((issue) => issue.severity === 'error') && <p role="alert">A prévia contém erros que impedem a gravação.</p>}
     </div>}
     {error && <p className="form-error" role="alert">{error}</p>}
     <div className="dialog-actions"><button type="button" className="secondary-button" onClick={onCancel} disabled={busy}>Cancelar</button>
-      {!preview ? <button type="button" className="primary-button" onClick={() => selectedImporter ? void runImporter(selectedImporter) : void inspect()} disabled={!file || busy || (importers.length > 1 && !selectedImporterId)}>{importers.length > 1 ? 'Gerar prévia' : 'Analisar JSON'}</button>
+      {!preview ? <button type="button" className="primary-button" onClick={() => selectedImporter ? void runImporter(selectedImporter) : void inspect()} disabled={!file || busy || (importers.length > 1 && !selectedImporterId)}>{importers.length > 1 ? 'Gerar prévia' : 'Validar arquivo'}</button>
         : <button type="button" className="primary-button" onClick={() => void confirmImport()} disabled={busy || preview.result.warnings?.some((issue) => issue.severity === 'error')}>Confirmar e importar</button>}
     </div>
   </section>;

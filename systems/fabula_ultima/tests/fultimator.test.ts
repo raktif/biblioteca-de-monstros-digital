@@ -33,15 +33,11 @@ describe('Fultimator JSON adapter v1', () => {
     const [document] = report.monsters;
     expect(document).toMatchObject({ level, species, rank: { kind, ...(soldiersEquivalent ? { soldiersEquivalent } : {}) } });
     expect(systemModule.validateDocument(document).valid).toBe(true);
-    expect(document.spells).toEqual([]);
-    expect(document.sourceMetadata?.unmapped).toContainEqual({ path: '/spells', rawJson: JSON.stringify(source.spells) });
+    expect(document.spells.length).toBe(Array.isArray(source.spells) ? source.spells.length : source.spells ? 1 : 0);
+    expect(document.spells.every((spell) => typeof spell.name === 'string' && Boolean(spell.name))).toBe(true);
     for (const externalField of ['uid', 'createdBy', 'publishedAt', 'published', 'searchString', 'imgurl']) {
       expect(JSON.stringify(document)).not.toContain(externalField);
     }
-    expect(report.warnings).toEqual(expect.arrayContaining([
-      expect.objectContaining({ code: 'FULTIMATOR_SPELLS_UNRESOLVED', path: '/spells' }),
-      expect.objectContaining({ code: 'FULTIMATOR_FIELD_UNMAPPED', path: '/spells' }),
-    ]));
   });
 
   it('uses neutral affinities for an explicitly empty Fultimator affinity map and supports weaponless samples', () => {
@@ -52,14 +48,135 @@ describe('Fultimator JSON adapter v1', () => {
     expect(weaponless?.equipment.some(({ kind }) => kind === 'weapon')).toBe(false);
   });
 
+  it('maps Fultimator affinity codes and preserves unsupported codes for review', () => {
+    const source = {
+      ...original,
+      affinities: { physical: 'rs', wind: 'vu', bolt: 'im', dark: 'ab', fire: 'unknown' },
+    };
+    const report = importFultimatorJsonV1(sourceFor(source), context);
+    expect(report.monsters[0]?.affinities).toMatchObject({
+      physical: 'resistant', air: 'vulnerable', bolt: 'immune', dark: 'absorbed', fire: 'neutral',
+    });
+    expect(report.monsters[0]?.sourceMetadata?.unmapped).toContainEqual({ path: '/affinities/fire', rawJson: '"unknown"' });
+  });
+
+  it('maps distance and wind attack values and every recognized condition immunity', () => {
+    const source = {
+      ...original,
+      attacks: [{ name: 'Wind strike', range: 'distance', type: 'wind', targetDefense: 'magicDefense' }],
+      weaponattacks: [],
+      immunities: { shaken: true, dazed: true, enraged: true, poisoned: true, weak: true, slow: true, custom: true },
+    };
+    const report = importFultimatorJsonV1(sourceFor(source), context);
+    expect(report.monsters[0]?.attacks).toEqual([{
+      name: 'Wind strike', range: 'ranged', targetDefense: 'magicDefense', damageType: 'air', condition: null, text: null,
+    }]);
+    expect(report.monsters[0]?.conditionImmunities).toEqual(['shaken', 'dazed', 'enraged', 'poisoned', 'weak', 'slow']);
+    expect(report.monsters[0]?.sourceMetadata?.unmapped).toContainEqual({ path: '/immunities/custom', rawJson: 'true' });
+  });
+
+  it('validates embedded Fultimator images and returns accepted data URLs for local storage', () => {
+    const image = 'data:image/jpeg;base64,/9j/2Q==';
+    const accepted = importFultimatorJsonV1(sourceFor({ ...original, imgurl: image }), context);
+    expect(accepted.imageDataUrls).toEqual([image]);
+    expect(accepted.infos?.some(({ code }) => code === 'FULTIMATOR_REMOTE_IMAGE_IGNORED')).toBe(false);
+
+    for (const imgurl of ['data:image/gif;base64,R0lGODlh', 'data:image/png;base64,/9j/2Q==', 'data:image/jpeg;base64,%%%']) {
+      const rejected = importFultimatorJsonV1(sourceFor({ ...original, imgurl }), context);
+      expect(rejected.imageDataUrls).toEqual([null]);
+      expect(rejected.warnings).toContainEqual(expect.objectContaining({ code: 'FULTIMATOR_IMAGE_INVALID', path: '/imgurl' }));
+      expect(systemModule.validateDocument(rejected.monsters[0]).valid).toBe(true);
+    }
+  });
+
+  it('keeps Fultimator traits, special rules, notes, shields, attacks, and spells visible in matching fields', () => {
+    const source = {
+      ...original,
+      traits: 'Persistente, Astuto',
+      special: [{ name: 'Voo', effect: 'Pode voar sobre obstáculos.' }],
+      notes: { name: 'Aliados', effect: 'Entra acompanhado por dois guardas.' },
+      shield: { name: 'Escudo de Bronze', category: 'heavy', hands: 1 },
+      attacks: [{ name: 'Golpe', range: 'melee', type: 'physical', targetDefense: 'defense', flatdmg: '5', special: ['Empurra o alvo.'] }],
+      spells: [{ name: 'Rajada', mp: '10', type: 'offensive', target: 'Uma criatura', range: 'melee', duration: 'Instantânea', damagetype: 'fire', attr1: 'will', attr2: 'insight', effect: 'Causa dano de fogo.' }],
+    };
+    const [document] = importFultimatorJsonV1(sourceFor(source), context).monsters;
+    expect(document.traitSummary).toBe('Persistente, Astuto');
+    expect(document.traits).toEqual([]);
+    expect(document.actions).toContainEqual({ name: 'Voo', text: 'Pode voar sobre obstáculos.' });
+    expect(document.notes).toContain('Aliados: Entra acompanhado por dois guardas.');
+    expect(document.equipment).toContainEqual(expect.objectContaining({ kind: 'shield', itemCode: 'shield.bronze.v1', name: 'Escudo de Bronze', hands: 1, notes: null }));
+    expect(document.attacks[0]?.damageExtra).toBe(true);
+    expect(document.attacks[0]?.text).not.toContain('Dano adicional: 5');
+    expect(document.attacks[0]?.text).toContain('Empurra o alvo.');
+    expect(document.spells).toEqual([expect.objectContaining({ name: 'Rajada', cost: { kind: 'fixed', value: 10 }, offensive: true })]);
+    expect(document.spells[0]?.text).toContain('Causa dano de fogo.');
+    expect(document.spells[0]?.text).toContain('Atributos: will + insight');
+    expect(document.spells[0]?.text).toContain('Alcance: melee');
+  });
+
+  it('preserves unsafe spell cost strings without converting them to an imprecise number', () => {
+    const rawMp = '9007199254740993';
+    const [document] = importFultimatorJsonV1(sourceFor({ ...original, spells: [{ name: 'Unsafe cost', mp: rawMp, range: 'distance' }] }), context).monsters;
+    expect(document.spells[0]?.cost.value).toBeNull();
+    expect(document.spells[0]?.text).toContain(`Custo de origem (não convertido): ${rawMp}`);
+    expect(document.spells[0]?.text).toContain('Alcance: distance');
+    expect(document.sourceMetadata?.unmapped).toContainEqual({ path: '/spells/0/mp', rawJson: JSON.stringify(rawMp) });
+  });
+
+  it('reports and retains non-text special values in attacks and spells and reports malformed top-level special entries', () => {
+    const source = {
+      ...original,
+      attacks: [{ name: 'Special attack', range: 'melee', type: 'physical', targetDefense: 'defense', special: ['visible text', { note: 'object' }, 9] }],
+      spells: [{ name: 'Special spell', mp: '1', special: ['visible text', { note: 'object' }, 9] }],
+      special: ['unstructured text', { text: 'object without name' }, 9],
+    };
+    const report = importFultimatorJsonV1(sourceFor(source), context);
+    const document = report.monsters[0]!;
+    expect(document.attacks[0]?.text).toContain('visible text');
+    expect(document.spells[0]?.text).toContain('visible text');
+    expect(document.sourceMetadata?.unmapped).toContainEqual({ path: '/attacks/0/special/1', rawJson: '{"note":"object"}' });
+    expect(document.sourceMetadata?.unmapped).toContainEqual({ path: '/attacks/0/special/2', rawJson: '9' });
+    expect(document.sourceMetadata?.unmapped).toContainEqual({ path: '/spells/0/special/1', rawJson: '{"note":"object"}' });
+    expect(document.sourceMetadata?.unmapped).toContainEqual({ path: '/spells/0/special/2', rawJson: '9' });
+    expect(report.warnings).toEqual(expect.arrayContaining([
+      expect.objectContaining({ code: 'FULTIMATOR_SOURCE_FIELD_NOT_RETAINED', path: '/special/0' }),
+      expect.objectContaining({ code: 'FULTIMATOR_SOURCE_FIELD_NOT_RETAINED', path: '/special/1' }),
+      expect.objectContaining({ code: 'FULTIMATOR_SOURCE_FIELD_NOT_RETAINED', path: '/special/2' }),
+    ]));
+  });
+
+  it.each([
+    ['missing values', undefined, 'soldier', 'none'],
+    ['empty values', { rank: '', villain: '' }, 'soldier', 'none'],
+    ['whitespace values', { rank: '  ', villain: '  ' }, 'soldier', 'none'],
+  ])('defaults %s to soldier rank and no villain', (_label, overrides, rank, villain) => {
+    const { rank: _rank, villain: _villain, ...withoutRankOrVillain } = original;
+    const source = { ...withoutRankOrVillain, ...overrides };
+    const [document] = importFultimatorJsonV1(sourceFor(source), context).monsters;
+    expect(document).toMatchObject({ rank: { kind: rank }, villain: { kind: villain } });
+    expect(systemModule.validateDocument(document).valid).toBe(true);
+  });
+
+  it.each([
+    ['unknown rank', { rank: 'ordinary' }, 'FULTIMATOR_ENUM_UNKNOWN: /rank'],
+    ['unknown villain', { villain: 'absolute' }, 'FULTIMATOR_ENUM_UNKNOWN: /villain'],
+  ])('still rejects %s', (_label, overrides, error) => {
+    expect(() => importFultimatorJsonV1(sourceFor({ ...original, ...overrides }), context)).toThrow(error);
+  });
+
   it('registers a versioned JSON importer and maps the complete user-provided Orc Hero export', () => {
     expect(fultimatorJsonV1Importer.descriptor.id).toBe('fabula_ultima.fultimator-json.v1');
     const report = importFultimatorJsonV1(sourceFor(original), context);
     const [document] = report.monsters;
-    expect(document).toMatchObject(expected);
+    expect(document).toMatchObject({
+      ...expected,
+      traits: [],
+      traitSummary: 'Bold, Commanding, Ruthless',
+      sourceMetadata: { ...expected.sourceMetadata, unmapped: expected.sourceMetadata.unmapped.filter(({ path }) => !['/weaponattacks/0/special', '/weaponattacks/0/weapon/damage', '/extra/hp'].includes(path)) },
+    });
     expect(systemModule.validateDocument(document).valid).toBe(true);
     expect(report.warnings.map(({ path }) => path)).toEqual(expect.arrayContaining([
-      '/traits', '/weaponattacks/0/weapon/damage', '/extra/def', '/extra/mDef', '/actions/0/spCost', '/weaponattacks/0/targetDefense',
+      '/extra/init', '/extra/precision', '/actions/0/spCost', '/weaponattacks/0/targetDefense',
     ]));
     expect(report.infos.map(({ path }) => path)).toEqual(expect.arrayContaining(['/published', '/publishedAt', '/searchString']));
     expect(document.actions).toEqual([
@@ -173,6 +290,69 @@ describe('Fultimator JSON adapter v1', () => {
     expect(report.warnings).toEqual(expect.arrayContaining([
       expect.objectContaining({ code: 'FULTIMATOR_TARGET_DEFENSE_UNKNOWN', path: '/weaponattacks/0/targetDefense' }),
       expect.objectContaining({ code: 'FULTIMATOR_ATTACK_UNMAPPED', path: '/weaponattacks/0' }),
+    ]));
+  });
+
+  it('defaults basic attacks to Defense, recognizes an explicit Magic Defense target, and leaves conflicting text unmapped', () => {
+    const defaultDefense = importFultimatorJsonV1(sourceFor({
+      ...original,
+      attacks: [{ name: 'Flame strike', range: 'melee', type: 'fire', itemType: 'basic', attr1: 'might', attr2: 'will' }],
+      weaponattacks: [],
+    }), context);
+    expect(defaultDefense.monsters[0]?.attacks[0]?.targetDefense).toBe('defense');
+    expect(defaultDefense.warnings).toContainEqual(expect.objectContaining({ code: 'FULTIMATOR_TARGET_DEFENSE_DERIVED', path: '/attacks/0/targetDefense' }));
+
+    const englishMagicDefense = importFultimatorJsonV1(sourceFor({
+      ...original,
+      attacks: [{ name: 'Sigil Of Wrath', range: 'distance', type: 'dark', itemType: 'basic', special: ['This attack targets Magic Defense instead of Defense.'] }],
+      weaponattacks: [],
+    }), context);
+    expect(englishMagicDefense.monsters[0]?.attacks[0]?.targetDefense).toBe('magicDefense');
+
+    const portugueseMagicDefense = importFultimatorJsonV1(sourceFor({
+      ...original,
+      attacks: [{ name: 'Sopro Arcano', range: 'distance', type: 'wind', itemType: 'basic', special: ['Este ataque tem como alvo a Defesa Mágica.'] }],
+      weaponattacks: [],
+    }), context);
+    expect(portugueseMagicDefense.monsters[0]?.attacks[0]?.targetDefense).toBe('magicDefense');
+
+    const explicitValueWins = importFultimatorJsonV1(sourceFor({
+      ...original,
+      attacks: [{ name: 'Explicit Defense', range: 'melee', type: 'physical', itemType: 'basic', targetDefense: 'defense', special: ['This attack targets Magic Defense.'] }],
+      weaponattacks: [],
+    }), context);
+    expect(explicitValueWins.monsters[0]?.attacks[0]?.targetDefense).toBe('defense');
+    expect(explicitValueWins.warnings).toContainEqual(expect.objectContaining({ code: 'FULTIMATOR_TARGET_DEFENSE_CONFLICT', path: '/attacks/0/targetDefense' }));
+
+    const conflict = importFultimatorJsonV1(sourceFor({
+      ...original,
+      attacks: [{ name: 'Conflicting attack', range: 'melee', type: 'physical', itemType: 'basic', special: ['This attack targets Magic Defense. This attack targets Defense.'] }],
+      weaponattacks: [],
+    }), context);
+    expect(conflict.monsters[0]?.attacks).toEqual([]);
+    expect(conflict.monsters[0]?.sourceMetadata?.unmapped).toContainEqual(expect.objectContaining({ path: '/attacks/0' }));
+    expect(conflict.warnings).toEqual(expect.arrayContaining([
+      expect.objectContaining({ code: 'FULTIMATOR_TARGET_DEFENSE_AMBIGUOUS', path: '/attacks/0/targetDefense' }),
+      expect.objectContaining({ code: 'FULTIMATOR_ATTACK_UNMAPPED', path: '/attacks/0' }),
+    ]));
+  });
+
+  it.each([
+    ['English denial of Magic Defense', 'This attack does not target Magic Defense.'],
+    ['English denial of Defense', 'This attack does not target Defense.'],
+    ['Portuguese denial of Magic Defense', 'Este ataque n\u00e3o tem como alvo Defesa M\u00e1gica.'],
+    ['Portuguese denial of Defense', 'Este ataque n\u00e3o tem como alvo Defesa.'],
+  ])('does not infer a target from a negated target statement: %s', (_label, text) => {
+    const report = importFultimatorJsonV1(sourceFor({
+      ...original,
+      attacks: [{ name: 'Negated target', range: 'melee', type: 'physical', itemType: 'basic', special: [text] }],
+      weaponattacks: [],
+    }), context);
+    expect(report.monsters[0]?.attacks).toEqual([]);
+    expect(report.monsters[0]?.sourceMetadata?.unmapped).toContainEqual(expect.objectContaining({ path: '/attacks/0' }));
+    expect(report.warnings).toEqual(expect.arrayContaining([
+      expect.objectContaining({ code: 'FULTIMATOR_TARGET_DEFENSE_AMBIGUOUS', path: '/attacks/0/targetDefense' }),
+      expect.objectContaining({ code: 'FULTIMATOR_ATTACK_UNMAPPED', path: '/attacks/0' }),
     ]));
   });
 
