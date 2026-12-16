@@ -128,9 +128,10 @@ button:disabled { cursor: not-allowed; opacity: .5; }
 .small-dialog > p:not(.kicker) { color: #78857d; font-size: 14px; line-height: 1.6; }
 .small-dialog .dialog-actions { margin-top: 24px; }
 .busy-indicator { position: fixed; right: 20px; bottom: 20px; padding: 10px 14px; border: 1px solid #d9e2d8; border-radius: 8px; color: #345343; background: #fff; box-shadow: 0 6px 20px #1d332215; font-size: 12px; }
-.alert, .notice { position: fixed; z-index: 8; top: 80px; right: 24px; display: flex; max-width: min(480px, calc(100vw - 48px)); align-items: center; gap: 18px; padding: 12px 15px; border: 1px solid #efcfca; border-radius: 7px; color: #883c34; background: #fff6f4; box-shadow: 0 6px 22px #20362918; font-size: 13px; }
+.alert, .notice { position: fixed; z-index: 1000; top: 80px; right: 24px; display: flex; max-width: min(480px, calc(100vw - 48px)); align-items: center; gap: 18px; padding: 12px 15px; border: 1px solid #efcfca; border-radius: 7px; color: #883c34; background: #fff6f4; box-shadow: 0 6px 22px #20362918; font-size: 13px; }
 .alert { white-space: pre-line; }
 .notice { border-color: #d7e4d6; color: #345d43; background: #f4faf3; }
+.notice.notice-error { border-color: #efcfca; color: #883c34; background: #fff6f4; }
 .alert button, .notice button { border: 0; color: inherit; background: transparent; font-size: 18px; cursor: pointer; }
 @media (max-width: 760px) {
   .sidebar { width: 68px; flex-basis: 68px; align-items: center; padding: 17px 8px; }
@@ -432,6 +433,7 @@ body:has(.monster-sheet-overlay) { overflow: hidden; }
 .app-shell[data-theme="night"] .treasure-popover td { color:#cad6cd; border-color:#3a4b41; background:#1c2a25; }
 .app-shell[data-theme="night"] .treasure-reference { color:#cde2ce; border-color:#49664d; background:#263a2b; }
 .app-shell[data-theme="night"] .notice { color:#b9d9bd; border-color:#385541; background:#1c3024; }
+.app-shell[data-theme="night"] .notice.notice-error { color:#f0b8ad; border-color:#67433c; background:#35231f; }
 .app-shell[data-theme="night"] .alert { color:#f0b8ad; border-color:#67433c; background:#35231f; }
 .app-shell[data-theme="night"] .detail-heading,
 .app-shell[data-theme="night"] .sheet-profile-notes > h3 { color:#dce5de; }

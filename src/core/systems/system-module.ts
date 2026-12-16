@@ -153,6 +153,7 @@ export interface SystemEditorProps<TDocument extends CoreMonsterDocument> {
   initialImage?: string | null;
   saving: boolean;
   serverError: string;
+  onNotice?(message: string, isError?: boolean): void;
   onCancel(): void;
   onSave(document: TDocument, imageDataUrl: string | null, removeImage: boolean): void | Promise<void>;
 }

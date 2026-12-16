@@ -716,6 +716,17 @@ export const fultimatorJsonV1Importer: ExternalImporter<MonsterV2> = {
       ...report,
       monsters: report.monsters.map((document) => {
         const migrated = migrateFabulaUltimaDocument(document, 1);
+        const sourceAttacks = parseSource(source);
+        const basicAttacks = Array.isArray(sourceAttacks.attacks) ? sourceAttacks.attacks : [];
+        migrated.attacks = migrated.attacks.map((attack, index) => {
+          const candidate = basicAttacks[index];
+          if (!isRecord(candidate)) return attack;
+          const pair = [candidate.attr1, candidate.attr2];
+          const valid = pair.length === 2 && pair.every((attribute) => ['might', 'dexterity', 'insight', 'will'].includes(String(attribute)));
+          return valid ? { ...attack, testAttributes: pair as ('might' | 'dexterity' | 'insight' | 'will')[] } : attack;
+        });
+        const baseDamage = migrated.level >= 40 ? 15 : migrated.level >= 20 ? 10 : 5;
+        migrated.attacks = migrated.attacks.map((attack) => attack.weaponItemCode ? attack : { ...attack, damageFormula: `RA + ${baseDamage}` });
         migrated.powers = [
           ...Array.from({ length: counts.hp }, () => ({ name: 'Mais Pontos de Vida', text: '+10 PV máximos.', budgetCost: 1 })),
           ...Array.from({ length: counts.mp }, () => ({ name: 'Conjurador (+10 PM)', text: '+10 PM máximos e um feitiço aprendido.', budgetCost: 1 })),
