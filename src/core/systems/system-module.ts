@@ -80,6 +80,8 @@ export interface ExternalImportContext extends ImportContext {
 
 export interface ExternalImportResult<TDocument extends CoreMonsterDocument = CoreMonsterDocument> {
   monsters: readonly TDocument[];
+  /** Optional validated image data URLs aligned by index with monsters. */
+  imageDataUrls?: readonly (string | null)[];
   warnings?: readonly ValidationIssue[];
   infos?: readonly ValidationIssue[];
 }

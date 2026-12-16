@@ -56,9 +56,6 @@ export interface FabulaUltimaMonsterDomainV2 {
   attacks: Attack[];
   traits: TextEntry[];
   spells: Spell[];
-  /**
-   * @minItems 1
-   */
   phases: Phase[];
   notes: string;
   sources: Source[];
@@ -111,6 +108,7 @@ export interface Attack {
   target: FreeText;
   damageFormula: FreeText;
   effect: FreeText;
+  damageExtra?: boolean;
 }
 export interface TextEntry {
   name: string;

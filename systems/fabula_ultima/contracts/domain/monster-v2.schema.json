@@ -319,7 +319,6 @@
     },
     "phases": {
       "type": "array",
-      "minItems": 1,
       "items": {
         "$ref": "#/$defs/phase"
       }
@@ -612,6 +611,9 @@
         },
         "effect": {
           "$ref": "#/$defs/freeText"
+        },
+        "damageExtra": {
+          "type": "boolean"
         }
       }
     },

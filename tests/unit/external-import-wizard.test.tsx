@@ -7,14 +7,39 @@ import { SystemRegistry, type RegisteredSystem } from '../../src/core/systems/re
 import type { RpgSystemModule } from '../../src/core/systems/system-module';
 import original from '../../systems/fabula_ultima/fixtures/orc-hero-original.json';
 import { fultimatorJsonV1Importer } from '../../systems/fabula_ultima/importers/fultimator-json-v1';
+import cronos from '../../systems/fabula_ultima/fixtures/fultimator_six/cronos.json';
+import desertGoblin from '../../systems/fabula_ultima/fixtures/fultimator_six/goblin-desert-shooter.json';
+import iceGoblin from '../../systems/fabula_ultima/fixtures/fultimator_six/goblin-ice.json';
+import golem from '../../systems/fabula_ultima/fixtures/fultimator_six/alchemical-golem.json';
+import ira from '../../systems/fabula_ultima/fixtures/fultimator_six/ira.json';
+import dreadSeraph from '../../systems/fabula_ultima/fixtures/fultimator_six/dread-seraph-of-dark.json';
 
 const mocks = vi.hoisted(() => ({ createMonster: vi.fn(), listMonsters: vi.fn() }));
 vi.mock('../../src/infrastructure/monsters', () => mocks);
 
-afterEach(cleanup);
-beforeEach(() => { mocks.createMonster.mockReset(); mocks.listMonsters.mockReset().mockResolvedValue([]); });
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
+beforeEach(() => {
+  mocks.createMonster.mockReset(); mocks.listMonsters.mockReset().mockResolvedValue([]);
+  vi.stubGlobal('createImageBitmap', vi.fn(async () => ({ width: 1, height: 1, close: vi.fn() })));
+  vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+    const dataUrl = String(input);
+    const [header, encoded] = dataUrl.split(',', 2);
+    const mediaType = /^data:([^;]+)/.exec(header ?? '')?.[1] ?? '';
+    const bytes = Uint8Array.from(atob(encoded ?? ''), (character) => character.charCodeAt(0));
+    return { blob: async () => new Blob([bytes], { type: mediaType }) };
+  }));
+});
 
 describe('generic external import wizard', () => {
+  it.each([cronos, desertGoblin, iceGoblin, golem, ira, dreadSeraph])('previews supplied sample %s before save', async (source) => {
+    render(<ExternalImportWizard registry={new SystemRegistry(registeredSystems)} targetLibraryId="44444444-4444-4444-8444-444444444444" targetSystemCode="fabula_ultima" onCancel={vi.fn()} onCompleted={vi.fn()} />);
+    fireEvent.change(screen.getByLabelText('Arquivo JSON'), { target: { files: [new File([JSON.stringify(source)], `${source.name}.json`, { type: 'application/json' })] } });
+    fireEvent.click(screen.getByRole('button', { name: 'Analisar JSON' }));
+    expect(await screen.findByText(source.name)).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Confirmar e importar' })).toBeTruthy();
+    expect(mocks.createMonster).not.toHaveBeenCalled();
+  });
+
   it('previews importer warnings before saving into the selected system library', async () => {
     const onCompleted = vi.fn();
     render(<ExternalImportWizard registry={new SystemRegistry(registeredSystems)} targetLibraryId="44444444-4444-4444-8444-444444444444" targetSystemCode="shadowlords3e" onCancel={vi.fn()} onCompleted={onCompleted} />);
@@ -62,6 +87,21 @@ describe('generic external import wizard', () => {
     expect(screen.getByText(/\/actions\/0\/spCost: Custo de ação preservado/)).toBeTruthy();
     expect(screen.getByText(/\/extra\/init: Ajuste externo preservado/)).toBeTruthy();
     expect(mocks.createMonster).not.toHaveBeenCalled();
+  });
+
+  it('drops an embedded image that fails full decoding and still imports the monster', async () => {
+    vi.mocked(createImageBitmap).mockRejectedValueOnce(new Error('corrupt image'));
+    const source = { ...original, imgurl: 'data:image/jpeg;base64,/9j/2Q==' };
+    render(<ExternalImportWizard registry={new SystemRegistry(registeredSystems)} targetLibraryId="44444444-4444-4444-8444-444444444444" targetSystemCode="fabula_ultima" onCancel={vi.fn()} onCompleted={vi.fn()} />);
+    fireEvent.change(screen.getByLabelText('Arquivo JSON'), {
+      target: { files: [new File([JSON.stringify(source)], 'corrupt-image.json', { type: 'application/json' })] },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Analisar JSON' }));
+    expect(await screen.findByText(/A imagem não pôde ser decodificada e será importada sem imagem/)).toBeTruthy();
+    mocks.createMonster.mockResolvedValue({ validationWarnings: [], validationInfos: [] });
+    fireEvent.click(screen.getByRole('button', { name: 'Confirmar e importar' }));
+    await waitFor(() => expect(mocks.createMonster).toHaveBeenCalledOnce());
+    expect(mocks.createMonster.mock.calls[0]?.[2]).toBeNull();
   });
 
   it('discards a deferred preview if the selected file changes before conversion resolves', async () => {

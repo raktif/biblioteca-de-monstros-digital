@@ -317,7 +317,6 @@
     },
     "phases": {
       "type": "array",
-      "minItems": 1,
       "items": {
         "$ref": "#/$defs/phase"
       }
@@ -548,6 +547,12 @@
             "null"
           ],
           "maxLength": 120
+        },
+        "damageExtra": {
+          "type": "boolean"
+        },
+        "damageFormula": {
+          "$ref": "#/$defs/freeText"
         }
       }
     },

@@ -15,7 +15,7 @@ export function migrateFabulaUltimaDocument(value: unknown, fromVersion: number)
     traits: [],
     legacyTraits: structuredClone(source.traits),
     powers: [],
-    attacks: source.attacks.map((attack) => ({ ...attack, testAttributes: null, modifier: null, target: null, damageFormula: null, effect: null })),
+    attacks: source.attacks.map((attack) => ({ ...attack, testAttributes: null, modifier: null, target: null, damageFormula: attack.damageFormula ?? null, effect: null, damageExtra: attack.damageExtra ?? false })),
     spells: source.spells.map((spell) => ({ ...spell, testAttribute: null, testAttributes: null, target: null, duration: null, damageType: null, effect: null })),
   };
   if (!validateMonsterV2(migrated)) throw new Error('FABULA_ULTIMA_MIGRATION_RESULT_INVALID');

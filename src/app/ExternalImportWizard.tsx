@@ -18,6 +18,20 @@ function issueText(issue: { path: string; message: string }): string {
   return `${issue.path || '/'}: ${issue.message}`;
 }
 
+async function imageDataUrlDecodes(dataUrl: string): Promise<boolean> {
+  if (typeof createImageBitmap !== 'function') return false;
+  try {
+    const response = await fetch(dataUrl);
+    const blob = await response.blob();
+    const bitmap = await createImageBitmap(blob);
+    const valid = bitmap.width > 0 && bitmap.height > 0 && bitmap.width * bitmap.height <= 40_000_000;
+    bitmap.close();
+    return valid;
+  } catch {
+    return false;
+  }
+}
+
 function importErrorMessage(reason: unknown, fallback: string): string {
   const message = reason instanceof Error ? reason.message.trim() : '';
   const externalCode = message.match(/^((?:FULTIMATOR|EXTERNAL_IMPORT)_[A-Z0-9_]+)(?::\s*(\/[^\s]+))?$/);
@@ -99,6 +113,16 @@ export function ExternalImportWizard({ registry, targetLibraryId, targetSystemCo
       if (result.monsters.some((document) => document.systemCode !== targetSystemCode || document.libraryId !== targetLibraryId)) {
         throw new Error('O importador devolveu uma ficha para outro sistema ou biblioteca.');
       }
+      const imageDataUrls = result.imageDataUrls ? [...result.imageDataUrls] : undefined;
+      const imageWarnings: string[] = [];
+      if (imageDataUrls) {
+        for (const [index, dataUrl] of imageDataUrls.entries()) {
+          if (dataUrl && !await imageDataUrlDecodes(dataUrl)) {
+            imageDataUrls[index] = null;
+            imageWarnings.push(`/${result.monsters[index]?.name ?? index}/imgurl: A imagem não pôde ser decodificada e será importada sem imagem.`);
+          }
+        }
+      }
       const existing = await listMonsters(targetLibraryId, 'all');
       if (requestToken.current !== token) return;
       const reserved = existing.map((item) => item.name);
@@ -111,8 +135,8 @@ export function ExternalImportWizard({ registry, targetLibraryId, targetSystemCo
       });
       setPreview({
         importer,
-        result: { ...result, monsters },
-        warnings: [...(result.warnings ?? []).map(issueText), ...renamedWarnings],
+        result: { ...result, monsters, ...(imageDataUrls ? { imageDataUrls } : {}) },
+        warnings: [...(result.warnings ?? []).map(issueText), ...renamedWarnings, ...imageWarnings],
         infos: (result.infos ?? []).map(issueText),
       });
     } catch (reason) {
@@ -126,8 +150,8 @@ export function ExternalImportWizard({ registry, targetLibraryId, targetSystemCo
     const infos = [...preview.infos];
     let importedMonsterCount = 0;
     try {
-      for (const document of preview.result.monsters) {
-        const saved = await createMonster(targetLibraryId, document, null, registry);
+      for (const [index, document] of preview.result.monsters.entries()) {
+        const saved = await createMonster(targetLibraryId, document, preview.result.imageDataUrls?.[index] ?? null, registry);
         importedMonsterCount += 1;
         warnings.push(...(saved.validationWarnings ?? []));
         infos.push(...(saved.validationInfos ?? []));

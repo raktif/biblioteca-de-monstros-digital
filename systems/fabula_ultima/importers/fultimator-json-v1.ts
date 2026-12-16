@@ -2,6 +2,7 @@ import type { ExternalImportResult, ExternalImporter, ExternalImportSource, Vali
 import { parseStrictJson } from '../../../src/core/systems/strict-json';
 import type { FabulaUltimaMonsterDomainV1 } from '../web/generated/monster-v1';
 import validMonster from '../fixtures/valid-monster.json';
+import equipmentCatalog from '../catalogs/v1/equipment.json';
 
 export const fultimatorAdapterVersion = 1 as const;
 export const fultimatorImporterId = 'fabula_ultima.fultimator-json.v1' as const;
@@ -19,7 +20,7 @@ type ImportReport = ExternalImportResult<Monster>;
 
 const mappedTopLevel = new Set([
   'dataType', 'name', 'lvl', 'species', 'rank', 'villain', 'soldiersEquivalent', 'traits', 'attributes', 'affinities', 'immunities',
-  'armor', 'weapon', 'weaponattacks', 'attacks', 'actions', 'spells', 'phases', 'language', 'description', 'imgurl',
+  'armor', 'shield', 'weapon', 'weaponattacks', 'attacks', 'actions', 'spells', 'phases', 'language', 'description', 'imgurl', 'notes', 'special',
   'published', 'publishedAt', 'uid', 'id', 'createdBy', 'searchString', 'extra',
 ]);
 const privateKeyNames = new Set([
@@ -36,6 +37,12 @@ const damageTypes = ['physical', 'air', 'bolt', 'dark', 'earth', 'fire', 'ice', 
 const conditions = ['shaken', 'dazed', 'enraged', 'poisoned', 'weak', 'slow'] as const;
 const affinityKeys = [...damageTypes] as const;
 const defaultAffinities = Object.fromEntries(affinityKeys.map((key) => [key, 'neutral'])) as Monster['affinities'];
+const fultimatorAffinityStates: Record<string, NonNullable<Monster['affinities'][typeof affinityKeys[number]]>> = {
+  rs: 'resistant',
+  vu: 'vulnerable',
+  im: 'immune',
+  ab: 'absorbed',
+};
 const equipmentNames = [
   { aliases: ['brigandine', 'brigantine', 'brigantina'], code: 'armor.brigandine.v1', kind: 'armor' as const, name: 'Brigandine' },
   { aliases: ['waraxe', 'war axe'], code: 'basic.waraxe', kind: 'weapon' as const, name: 'Waraxe' },
@@ -61,6 +68,8 @@ function shouldRetainUnmapped(path: string): boolean {
     || path === '/weapon/damage'
     || /^\/actions\/\d+\/spCost$/.test(path)
     || path === '/spells'
+    || /^\/spells\/\d+\/mp$/.test(path)
+    || /^\/spells\/\d+\/special\/\d+$/.test(path)
     || /^\/(?:attacks|weaponattacks)\/\d+(?:\/.*)?$/.test(path)
     || /^\/(?:armor|weapon)(?:\/.*)?$/.test(path)
     || /^\/phases(?:\/.*)?$/.test(path)
@@ -125,6 +134,29 @@ function parseSource(source: ExternalImportSource): JsonRecord {
   return value;
 }
 
+function parseEmbeddedImage(value: unknown): { dataUrl: string | null; issue: ValidationIssue | null } {
+  if (value === undefined || value === null || value === '') return { dataUrl: null, issue: null };
+  const warning = (code: string, message: string) => ({ dataUrl: null, issue: issue(code, '/imgurl', message) });
+  if (typeof value !== 'string') return warning('FULTIMATOR_IMAGE_INVALID', 'Imagem embutida inválida; a ficha será importada sem imagem.');
+  const match = /^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+/]+={0,2})$/.exec(value);
+  if (!match || value.length > maxSourceBytes) return warning('FULTIMATOR_IMAGE_INVALID', 'Imagem embutida inválida ou acima do limite; a ficha será importada sem imagem.');
+  let bytes: Uint8Array;
+  try {
+    const binary = atob(match[2]!);
+    bytes = Uint8Array.from(binary, (character) => character.charCodeAt(0));
+  } catch {
+    return warning('FULTIMATOR_IMAGE_INVALID', 'Imagem embutida contém Base64 inválido; a ficha será importada sem imagem.');
+  }
+  if (bytes.length === 0 || bytes.length > 4 * 1024 * 1024) return warning('FULTIMATOR_IMAGE_INVALID', 'Imagem embutida excede o limite de 4 MiB; a ficha será importada sem imagem.');
+  const jpeg = bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff;
+  const png = bytes.length >= 8 && bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47 && bytes[4] === 0x0d && bytes[5] === 0x0a && bytes[6] === 0x1a && bytes[7] === 0x0a;
+  const webp = bytes.length >= 12 && String.fromCharCode(...bytes.slice(0, 4)) === 'RIFF' && String.fromCharCode(...bytes.slice(8, 12)) === 'WEBP';
+  if (!(match[1] === 'image/jpeg' && jpeg || match[1] === 'image/png' && png || match[1] === 'image/webp' && webp)) {
+    return warning('FULTIMATOR_IMAGE_INVALID', 'O conteúdo da imagem embutida não corresponde ao formato declarado; a ficha será importada sem imagem.');
+  }
+  return { dataUrl: value, issue: null };
+}
+
 function parseInteger(value: unknown, path: string, min: number, max: number): number {
   const number = typeof value === 'number' ? value : typeof value === 'string' && /^-?\d+$/.test(value.trim()) ? Number(value) : NaN;
   if (!Number.isSafeInteger(number) || number < min || number > max) throw new Error(`FULTIMATOR_FIELD_INVALID: ${path}`);
@@ -151,7 +183,9 @@ function normalizedName(value: string): string {
 
 function catalogReference(kind: 'armor' | 'weapon', name: string): string | null {
   const normalized = normalizedName(name);
-  return equipmentNames.find((item) => item.kind === kind && item.aliases.some((alias) => normalizedName(alias) === normalized))?.code ?? null;
+  return equipmentCatalog.items.find((item) => item.kind === kind && normalizedName(item.name) === normalized)?.code
+    ?? equipmentNames.find((item) => item.kind === kind && item.aliases.some((alias) => normalizedName(alias) === normalized))?.code
+    ?? null;
 }
 
 function sourceName(value: unknown): string | null {
@@ -204,31 +238,44 @@ function mapAffinities(value: unknown, unmapped: UnmappedSourceValue[], warnings
   const affinities = { ...defaultAffinities };
   if (value === undefined || value === null) return affinities;
   if (!isRecord(value)) throw new Error('FULTIMATOR_FIELD_INVALID: /affinities');
-  for (const key of Object.keys(value)) {
+  const sourceKeys = Object.keys(value).sort((left, right) => Number(left.trim().toLocaleLowerCase('en-US') === 'wind') - Number(right.trim().toLocaleLowerCase('en-US') === 'wind'));
+  const seen = new Map<string, string>();
+  for (const key of sourceKeys) {
     const entry = value[key];
-    if (!affinityKeys.includes(key as typeof affinityKeys[number])) {
+    const normalizedKey = key.trim().toLocaleLowerCase('en-US');
+    const mappedKey = normalizedKey === 'wind' ? 'air' : normalizedKey;
+    if (!affinityKeys.includes(mappedKey as typeof affinityKeys[number])) {
       addUnmapped(`/affinities/${key}`, entry, unmapped, warnings, budget);
       continue;
     }
     if (entry === null || entry === '' || entry === false) continue;
-    if (entry === 'rs') affinities[key as typeof affinityKeys[number]] = 'resistant';
+    const state = typeof entry === 'string' ? fultimatorAffinityStates[entry.trim().toLocaleLowerCase('en-US')] : undefined;
+    if (state) {
+      const previous = seen.get(mappedKey);
+      if (previous && affinities[mappedKey as typeof affinityKeys[number]] !== state) {
+        warnings.push(issue('FULTIMATOR_AFFINITY_CONFLICT', `/affinities/${key}`, `Afinidades externas conflitantes em ${previous} e ${key}; o valor de ${key} prevalece.`));
+        addUnmapped(`/affinities/${previous}`, value[previous], unmapped, warnings, budget);
+      }
+      affinities[mappedKey as typeof affinityKeys[number]] = state;
+      seen.set(mappedKey, key);
+    }
     else addUnmapped(`/affinities/${key}`, entry, unmapped, warnings, budget);
   }
   return affinities;
 }
 
 function mapImmunities(value: unknown, unmapped: UnmappedSourceValue[], warnings: ValidationIssue[], budget: { bytes: number }): NonNullable<Monster['conditionImmunities']> {
-  const conditions: NonNullable<Monster['conditionImmunities']> = [];
-  if (value === undefined || value === null) return conditions;
+  const conditionImmunities: NonNullable<Monster['conditionImmunities']> = [];
+  if (value === undefined || value === null) return conditionImmunities;
   if (!isRecord(value)) throw new Error('FULTIMATOR_FIELD_INVALID: /immunities');
   for (const [key, enabled] of Object.entries(value)) {
-    if (enabled === true && key === 'shaken') conditions.push('shaken');
+    if (enabled === true && conditions.includes(key as typeof conditions[number])) conditionImmunities.push(key as typeof conditions[number]);
     else if (enabled === true || (enabled !== false && enabled !== null)) addUnmapped(`/immunities/${key}`, enabled, unmapped, warnings, budget);
   }
-  return [...new Set(conditions)];
+  return [...new Set(conditionImmunities)];
 }
 
-function mapEquipment(value: unknown, kind: 'armor' | 'weapon', path: string, warnings: ValidationIssue[], unmapped: UnmappedSourceValue[], budget: { bytes: number }): Monster['equipment'][number] | null {
+function mapEquipment(value: unknown, kind: 'armor' | 'weapon' | 'shield', path: string, warnings: ValidationIssue[], unmapped: UnmappedSourceValue[], budget: { bytes: number }): Monster['equipment'][number] | null {
   if (value === undefined || value === null || value === '') return null;
   const name = sourceName(value);
   if (!name) {
@@ -236,11 +283,14 @@ function mapEquipment(value: unknown, kind: 'armor' | 'weapon', path: string, wa
     addUnmapped(path, value, unmapped, warnings, budget);
     return null;
   }
-  const itemCode = catalogReference(kind, name);
+  const itemCode = kind === 'shield' ? null : catalogReference(kind, name);
   const record = isRecord(value) ? value : null;
   if (record) {
     for (const key of Object.keys(record)) {
-      if (!['name', 'itemName', 'weaponName', 'armorName'].includes(key)) {
+      const commonEquipmentKeys = ['name', 'itemName', 'weaponName', 'armorName'];
+      const shieldEquipmentKeys = kind === 'shield' ? ['category', 'hands', 'cost'] : [];
+      if (![...commonEquipmentKeys, ...shieldEquipmentKeys].includes(key)) {
+        if (kind === 'shield' && ['def', 'defbonus', 'mdef', 'mdefbonus', 'init'].includes(key)) continue;
         if ((path === '/weapon' || path.endsWith('/weapon')) && key === 'damage') warnings.push(issue('FULTIMATOR_WEAPON_DAMAGE_UNRESOLVED', `${path}/${key}`, 'O valor de dano foi preservado sem somar bônus de nível.'));
         addUnmapped(`${path}/${key}`, record[key], unmapped, warnings, budget);
       }
@@ -251,7 +301,27 @@ function mapEquipment(value: unknown, kind: 'armor' | 'weapon', path: string, wa
   const rawCategory = typeof record?.category === 'string' ? record.category.trim().toLocaleLowerCase('en-US') : '';
   const category = categories.find((candidate) => candidate === rawCategory) ?? null;
   const hands = record?.hands === 1 || record?.hands === 2 ? record.hands : null;
-  return { kind, itemCode, name, category, hands, notes: null };
+  const shieldStats = kind === 'shield' && record ? [
+    ['defbonus', 'Bônus DEF'], ['mdefbonus', 'Bônus DEF.M'], ['def', 'DEF'], ['mdef', 'DEF.M'], ['init', 'Iniciativa'],
+  ].flatMap(([key, label]) => record[key] === undefined ? [] : [`${label}: ${String(record[key])}`]).join('; ') : '';
+  const cost = Number.isSafeInteger(record?.cost) && (record?.cost as number) >= 0 ? record?.cost as number : null;
+  return { kind, itemCode, name, category, hands, notes: shieldStats || null, ...(cost !== null ? { price: cost } : {}) };
+}
+
+function deriveAttackTargetDefense(candidate: Record<string, unknown>, isBasicAttack: boolean): { targetDefense: 'defense' | 'magicDefense' | null; statedTarget: 'defense' | 'magicDefense' | null; ambiguous: boolean } {
+  const text = [candidate.text, candidate.description, ...(Array.isArray(candidate.special) ? candidate.special : [])]
+    .filter((part): part is string => typeof part === 'string')
+    .join(' ')
+    .normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLocaleLowerCase('en-US');
+  const negatedTarget = /\b(?:does not|doesn['’]t|do not|don['’]t|did not|didn['’]t|never)\s+(?:specifically\s+)?(?:target|targets|targeting)\s+(?:the\s+)?(?:magic\s+)?defense\b|\b(?:nao|nunca)\s+(?:tem como alvo|tem por alvo|atinge|atingir|mira|testa contra|teste contra)\s+(?:a\s+)?(?:defesa magica|defesa)\b/.test(text);
+  const magicTarget = /\b(?:targets?|targeting)\s+(?:the\s+)?magic\s+defense\b|\b(?:tem como alvo|alvo|atinge|atingir|testa contra|teste contra)\s+(?:a\s+)?defesa magica\b/.test(text);
+  const defenseTarget = /\b(?:targets?|targeting)\s+(?:the\s+)?defense\b|\b(?:tem como alvo|alvo|atinge|atingir|testa contra|teste contra)\s+(?:a\s+)?defesa\b(?!\s+magica)/.test(text);
+  const mentionsMagicDefense = /\bmagic defense\b|\bdefesa magica\b/.test(text);
+  if (negatedTarget) return { targetDefense: null, statedTarget: null, ambiguous: true };
+  if ((magicTarget && defenseTarget) || (mentionsMagicDefense && !magicTarget && !defenseTarget)) return { targetDefense: null, statedTarget: null, ambiguous: true };
+  if (magicTarget) return { targetDefense: 'magicDefense', statedTarget: 'magicDefense', ambiguous: false };
+  if (defenseTarget) return { targetDefense: 'defense', statedTarget: 'defense', ambiguous: false };
+  return { targetDefense: isBasicAttack ? 'defense' : null, statedTarget: null, ambiguous: false };
 }
 
 function mapAttackEntries(value: unknown, path: '/attacks' | '/weaponattacks', equipment: Monster['equipment'], warnings: ValidationIssue[], unmapped: UnmappedSourceValue[], budget: { bytes: number }): Monster['attacks'] {
@@ -267,17 +337,23 @@ function mapAttackEntries(value: unknown, path: '/attacks' | '/weaponattacks', e
     const name = sourceName(candidate);
     const sourceWeapon = isRecord(candidate.weapon) ? candidate.weapon : null;
     const rawRange = candidate.range ?? sourceWeapon?.range;
-    const range = rawRange === 'melee' || rawRange === 'ranged' ? rawRange : null;
+    const normalizedRange = typeof rawRange === 'string' ? rawRange.trim().toLocaleLowerCase('en-US') : rawRange;
+    const range = normalizedRange === 'distance' ? 'ranged' : normalizedRange === 'melee' || normalizedRange === 'ranged' ? normalizedRange : null;
     const rawDamageType = candidate.damageType ?? candidate.type ?? sourceWeapon?.type;
-    const damageType = typeof rawDamageType === 'string' && damageTypes.includes(rawDamageType as typeof damageTypes[number]) ? rawDamageType as typeof damageTypes[number] : null;
+    const normalizedDamageType = typeof rawDamageType === 'string' ? rawDamageType.trim().toLocaleLowerCase('en-US') : rawDamageType;
+    const mappedDamageType = normalizedDamageType === 'wind' ? 'air' : normalizedDamageType;
+    const damageType = typeof mappedDamageType === 'string' && damageTypes.includes(mappedDamageType as typeof damageTypes[number]) ? mappedDamageType as typeof damageTypes[number] : null;
     const explicitTarget = candidate.targetDefense;
     const explicitTargetValid = explicitTarget === 'defense' || explicitTarget === 'magicDefense' || explicitTarget === 'none';
-    const targetDefense = explicitTargetValid
-      ? explicitTarget : explicitTarget === undefined && damageType === 'physical' ? 'defense' : null;
+    const isBasicAttack = candidate.itemType === 'basic' || (candidate.itemType === undefined && (path === '/attacks' || path === '/weaponattacks'));
+    const derivedTarget = deriveAttackTargetDefense(candidate, isBasicAttack);
+    const targetDefense = explicitTargetValid ? explicitTarget : explicitTarget === undefined ? derivedTarget.targetDefense : null;
     if (explicitTarget !== undefined && !explicitTargetValid) {
       warnings.push(issue('FULTIMATOR_TARGET_DEFENSE_UNKNOWN', `${itemPath}/targetDefense`, 'Defesa-alvo externa inválida; o valor foi preservado e o ataque não foi convertido.'));
     }
-    if (explicitTarget === undefined && targetDefense !== null) warnings.push(issue('FULTIMATOR_TARGET_DEFENSE_DERIVED', `${itemPath}/targetDefense`, 'Defesa-alvo preenchida como Defesa a partir do tipo físico do ataque.'));
+    if (derivedTarget.ambiguous) warnings.push(issue('FULTIMATOR_TARGET_DEFENSE_AMBIGUOUS', `${itemPath}/targetDefense`, 'O texto não identifica de forma inequívoca a defesa-alvo; o ataque foi preservado para revisão.'));
+    if (explicitTargetValid && derivedTarget.statedTarget && derivedTarget.statedTarget !== explicitTarget) warnings.push(issue('FULTIMATOR_TARGET_DEFENSE_CONFLICT', `${itemPath}/targetDefense`, 'O campo estruturado prevaleceu, mas contradiz o texto explicativo.'));
+    if (explicitTarget === undefined && targetDefense !== null) warnings.push(issue('FULTIMATOR_TARGET_DEFENSE_DERIVED', `${itemPath}/targetDefense`, 'Defesa-alvo inferida pela regra de ataque básico ou por texto explícito.'));
     if (!name || !range || !targetDefense || !damageType) {
       warnings.push(issue('FULTIMATOR_ATTACK_UNMAPPED', itemPath, 'Ataque preservado sem conversão: alcance, alvo e dano precisam estar explícitos para evitar inferências.'));
       addUnmapped(itemPath, candidate, unmapped, warnings, budget);
@@ -288,7 +364,18 @@ function mapAttackEntries(value: unknown, path: '/attacks' | '/weaponattacks', e
       if (typeof candidate.condition === 'string' && conditions.includes(candidate.condition as typeof conditions[number])) condition = candidate.condition as typeof conditions[number];
       else addUnmapped(`${itemPath}/condition`, candidate.condition, unmapped, warnings, budget);
     }
-    const text = typeof candidate.text === 'string' ? candidate.text : typeof candidate.description === 'string' ? candidate.description : null;
+    const textParts = [typeof candidate.text === 'string' ? candidate.text : typeof candidate.description === 'string' ? candidate.description : null];
+    const rawExtraDamage = candidate.flatdmg;
+    const extraDamage = typeof rawExtraDamage === 'number' ? rawExtraDamage : typeof rawExtraDamage === 'string' && /^\d+$/.test(rawExtraDamage.trim()) ? Number(rawExtraDamage) : null;
+    if (rawExtraDamage !== undefined && (!Number.isSafeInteger(extraDamage) || extraDamage! < 0)) {
+      addUnmapped(`${itemPath}/flatdmg`, rawExtraDamage, unmapped, warnings, budget);
+    }
+    if (Array.isArray(candidate.special)) candidate.special.forEach((item, specialIndex) => {
+      if (typeof item === 'string') {
+        if (item.trim()) textParts.push(item);
+      } else addUnmapped(`${itemPath}/special/${specialIndex}`, item, unmapped, warnings, budget);
+    });
+    const text = textParts.filter((part): part is string => Boolean(part?.trim())).join('\n') || null;
     let weaponItemCode: string | null = null;
     if (path === '/weaponattacks') {
       const weaponName = sourceName(candidate.weapon);
@@ -296,9 +383,13 @@ function mapAttackEntries(value: unknown, path: '/attacks' | '/weaponattacks', e
       weaponItemCode = linked?.itemCode ?? null;
       if (candidate.weapon !== undefined && !linked) addUnmapped(`${itemPath}/weapon`, candidate.weapon, unmapped, warnings, budget);
     }
-    const known = new Set(['name', 'itemName', 'weaponName', 'armorName', 'range', 'targetDefense', 'damageType', 'type', 'condition', 'text', 'description', 'weapon']);
+    const known = new Set(['name', 'itemName', 'weaponName', 'armorName', 'range', 'targetDefense', 'damageType', 'type', 'condition', 'text', 'description', 'weapon', 'flatdmg', 'flathit', 'extraDamage', 'special', 'itemType', 'attr1', 'attr2']);
     for (const key of Object.keys(candidate)) if (!known.has(key)) addUnmapped(`${itemPath}/${key}`, candidate[key], unmapped, warnings, budget);
-    result.push({ name, range, targetDefense, damageType, condition, text, ...(weaponItemCode ? { weaponItemCode } : {}) });
+    const rawWeaponDamage = sourceWeapon?.damage;
+    const weaponDamage = typeof rawWeaponDamage === 'number' ? rawWeaponDamage : typeof rawWeaponDamage === 'string' && /^\d+$/.test(rawWeaponDamage.trim()) ? Number(rawWeaponDamage) : null;
+    const damageFormula = sourceWeapon && Number.isSafeInteger(weaponDamage) && weaponDamage! >= 0
+      ? `RA + ${weaponDamage! + (Number.isSafeInteger(extraDamage) && extraDamage! > 0 ? extraDamage! : 0)}` : undefined;
+    result.push({ name, range, targetDefense, damageType, condition, text, ...(weaponItemCode ? { weaponItemCode } : {}), ...(Number.isSafeInteger(extraDamage) && extraDamage! > 0 ? { damageExtra: true } : {}), ...(damageFormula ? { damageFormula } : {}) });
   }
   return result;
 }
@@ -328,6 +419,57 @@ function mapActions(value: unknown, warnings: ValidationIssue[], unmapped: Unmap
   return result;
 }
 
+function mapNamedEntries(value: unknown, path: string, warnings: ValidationIssue[], unmapped: UnmappedSourceValue[], budget: { bytes: number }): NonNullable<Monster['actions']> {
+  if (value === undefined || value === null) return [];
+  const entries = Array.isArray(value) ? value : [value];
+  return entries.flatMap((candidate, index) => {
+    const itemPath = `${path}/${index}`;
+    if (!isRecord(candidate) || typeof candidate.name !== 'string' || !candidate.name.trim()) {
+      addUnmapped(itemPath, candidate, unmapped, warnings, budget);
+      return [];
+    }
+    const text = [candidate.effect, candidate.text, candidate.description]
+      .filter((part): part is string => typeof part === 'string' && Boolean(part.trim())).join('\n') || null;
+    for (const key of Object.keys(candidate)) if (!['name', 'effect', 'text', 'description'].includes(key)) addUnmapped(`${itemPath}/${key}`, candidate[key], unmapped, warnings, budget);
+    return [{ name: candidate.name.trim(), text }];
+  });
+}
+
+function mapSpells(value: unknown, warnings: ValidationIssue[], unmapped: UnmappedSourceValue[], budget: { bytes: number }): NonNullable<Monster['spells']> {
+  if (value === undefined || value === null) return [];
+  const entries = Array.isArray(value) ? value : [value];
+  return entries.flatMap((candidate, index) => {
+    const path = `/spells/${index}`;
+    if (!isRecord(candidate) || typeof candidate.name !== 'string' || !candidate.name.trim()) {
+      addUnmapped(path, candidate, unmapped, warnings, budget);
+      return [];
+    }
+    const rawCost = candidate.mp;
+    const parsedCost = typeof rawCost === 'string' && /^\d+$/.test(rawCost) ? Number(rawCost) : rawCost;
+    const cost = typeof parsedCost === 'number' && Number.isSafeInteger(parsedCost) && parsedCost >= 0 ? parsedCost : null;
+    const parts: string[] = [];
+    if (typeof candidate.effect === 'string' && candidate.effect.trim()) parts.push(candidate.effect);
+    if (Array.isArray(candidate.special)) candidate.special.forEach((part, specialIndex) => {
+      if (typeof part === 'string') {
+        if (part.trim()) parts.push(part);
+      } else addUnmapped(`${path}/special/${specialIndex}`, part, unmapped, warnings, budget);
+    });
+    for (const [label, key] of [['Alvo', 'target'], ['Duração', 'duration'], ['Tipo', 'type'], ['Tipo de dano', 'damagetype'], ['Alcance', 'range'], ['Número máximo de alvos', 'maxTargets']] as const) {
+      const field = candidate[key];
+      if (typeof field === 'string' && field.trim()) parts.push(`${label}: ${field}`);
+      else if (key === 'maxTargets' && typeof field === 'number') parts.push(`${label}: ${field}`);
+    }
+    if (typeof candidate.attr1 === 'string' || typeof candidate.attr2 === 'string') parts.push(`Atributos: ${String(candidate.attr1 ?? '?')} + ${String(candidate.attr2 ?? '?')}`);
+    for (const key of Object.keys(candidate)) if (!['name', 'mp', 'effect', 'special', 'target', 'duration', 'type', 'damagetype', 'maxTargets', 'attr1', 'attr2', 'itemType', 'range'].includes(key)) addUnmapped(`${path}/${key}`, candidate[key], unmapped, warnings, budget);
+    if (rawCost !== undefined && cost === null) {
+      warnings.push(issue('FULTIMATOR_SPELL_COST_UNRESOLVED', `${path}/mp`, 'Custo externo fora do intervalo inteiro seguro; preservado para revisão.'));
+      addUnmapped(`${path}/mp`, rawCost, unmapped, warnings, budget);
+      if (typeof rawCost === 'string' && rawCost.trim()) parts.push(`Custo de origem (não convertido): ${rawCost}`);
+    }
+    return [{ name: candidate.name.trim(), cost: { kind: 'fixed' as const, value: cost }, text: parts.join('\n') || null, offensive: candidate.type === 'offensive' }];
+  });
+}
+
 function mapPhases(value: unknown, warnings: ValidationIssue[], unmapped: UnmappedSourceValue[], budget: { bytes: number }): Monster['phases'] {
   if (value === undefined || value === null || value === '' || value === '1' || value === 1) return [{ name: 'Fase única', trigger: null, changes: null, text: null }];
   if (Array.isArray(value)) {
@@ -354,14 +496,16 @@ function mappedDocument(source: JsonRecord, context: Parameters<ExternalImporter
   const name = typeof source.name === 'string' ? source.name.trim() : '';
   if (!name || name.length > 200) throw new Error('FULTIMATOR_FIELD_INVALID: /name');
   const level = parseInteger(source.lvl, '/lvl', 5, 60);
+  let importedDefenseBonus: NonNullable<Monster['bonuses']>['defense'] | undefined;
   const speciesMap: Record<string, Monster['species']> = { construct: 'construct', demon: 'demon', elemental: 'elemental', beast: 'beast', humanoid: 'humanoid', monster: 'monster', undead: 'undead', plant: 'plant' };
   const speciesKey = typeof source.species === 'string' ? source.species.trim().toLocaleLowerCase('en-US') : '';
   const species = speciesMap[speciesKey];
   if (!species) throw new Error('FULTIMATOR_ENUM_UNKNOWN: /species');
   const rankText = typeof source.rank === 'string' ? source.rank.trim().toLocaleLowerCase('en-US') : source.rank;
   const championRank = typeof rankText === 'string' ? /^champion([1-9]\d*)$/.exec(rankText) : null;
-  const rank = championRank ? 'champion' : enumValue(rankText, ['soldier', 'elite', 'champion'] as const, '/rank');
-  const villain = source.villain === undefined ? 'none' : enumValue(source.villain, ['none', 'minor', 'major', 'supreme'] as const, '/villain');
+  const rank = championRank ? 'champion' : rankText === undefined || rankText === '' ? 'soldier' : enumValue(rankText, ['soldier', 'elite', 'champion'] as const, '/rank');
+  const villainText = typeof source.villain === 'string' ? source.villain.trim().toLocaleLowerCase('en-US') : source.villain;
+  const villain = villainText === undefined || villainText === '' ? 'none' : enumValue(villainText, ['none', 'minor', 'major', 'supreme'] as const, '/villain');
   let soldiersEquivalent: number | undefined;
   if (rank === 'champion') {
     if (championRank) {
@@ -388,12 +532,15 @@ function mappedDocument(source: JsonRecord, context: Parameters<ExternalImporter
   };
 
   const traits = parseTraits(source.traits, warnings);
+  const traitSummary = traits.map(({ name }) => name).join(', ');
   const affinities = mapAffinities(source.affinities, unmapped, warnings, budget);
   const conditionImmunities = mapImmunities(source.immunities, unmapped, warnings, budget);
   const equipment: Monster['equipment'] = [];
   const armor = mapEquipment(source.armor, 'armor', '/armor', warnings, unmapped, budget);
+  const shield = mapEquipment(source.shield, 'shield', '/shield', warnings, unmapped, budget);
   const weapon = mapEquipment(source.weapon, 'weapon', '/weapon', warnings, unmapped, budget);
   if (armor) equipment.push(armor);
+  if (shield) equipment.push(shield);
   if (weapon) equipment.push(weapon);
   if (Array.isArray(source.weaponattacks)) {
     for (const [index, attack] of source.weaponattacks.entries()) {
@@ -407,26 +554,45 @@ function mappedDocument(source: JsonRecord, context: Parameters<ExternalImporter
     ...mapAttackEntries(source.attacks, '/attacks', equipment, warnings, unmapped, budget),
     ...mapAttackEntries(source.weaponattacks, '/weaponattacks', equipment, warnings, unmapped, budget),
   ];
-  const actions = mapActions(source.actions, warnings, unmapped, budget);
+  const actions = [
+    ...mapActions(source.actions, warnings, unmapped, budget),
+    ...mapNamedEntries(source.special, '/special', warnings, unmapped, budget),
+  ];
   const phases = mapPhases(source.phases, warnings, unmapped, budget);
-  if (source.spells !== undefined) {
-    warnings.push(issue('FULTIMATOR_SPELLS_UNRESOLVED', '/spells', 'Feitiços externos preservados como dados de origem; sua estrutura e semântica não foram confirmadas e não alimentam mecânicas.'));
-    addUnmapped('/spells', source.spells, unmapped, warnings, budget);
-  }
+  const spells = mapSpells(source.spells, warnings, unmapped, budget);
+  const sourceNotes = mapNamedEntries(source.notes, '/notes', warnings, unmapped, budget)
+    .map(({ name, text }) => [name, text].filter(Boolean).join(': ')).filter(Boolean).join('\n');
 
   if (source.description !== undefined && typeof source.description !== 'string') throw new Error('FULTIMATOR_FIELD_INVALID: /description');
   if (source.imgurl !== undefined && typeof source.imgurl !== 'string') throw new Error('FULTIMATOR_FIELD_INVALID: /imgurl');
+  const embeddedImage = parseEmbeddedImage(source.imgurl);
+  if (embeddedImage.issue) warnings.push(embeddedImage.issue);
   const description = typeof source.description === 'string' ? source.description : undefined;
   const language = typeof source.language === 'string' && /^[A-Za-z]{2,8}(?:-[A-Za-z0-9]{1,8})*$/.test(source.language) ? source.language : undefined;
   if (source.language !== undefined && !language) warnings.push(issue('FULTIMATOR_LANGUAGE_UNRESOLVED', '/language', 'Idioma externo inválido; valor não importado.'));
   for (const field of ['published', 'publishedAt'] as const) if (source[field] !== undefined) infos.push(issue('FULTIMATOR_PLATFORM_FIELD_IGNORED', `/${field}`, 'Metadado de publicação externa não importado para o documento ou pacote portátil.', 'info'));
   for (const field of ['uid', 'id', 'createdBy'] as const) if (source[field] !== undefined) warnings.push(issue('FULTIMATOR_SENSITIVE_FIELD_REMOVED', `/${field}`, 'Identificador externo ou dado pessoal removido; não foi armazenado.'));
   if (source.searchString !== undefined) infos.push(issue('FULTIMATOR_PLATFORM_FIELD_IGNORED', '/searchString', 'Índice externo não importado; será recalculado pela BMD.', 'info'));
-  if (typeof source.imgurl === 'string' && source.imgurl.trim()) infos.push(issue('FULTIMATOR_REMOTE_IMAGE_IGNORED', '/imgurl', 'A imagem remota não foi buscada; selecione uma imagem local após a prévia.', 'info'));
-  if (source.extra !== undefined) {
+  if (typeof source.imgurl === 'string' && source.imgurl.trim() && !source.imgurl.startsWith('data:')) infos.push(issue('FULTIMATOR_REMOTE_IMAGE_IGNORED', '/imgurl', 'A imagem remota não foi buscada; selecione uma imagem local após a prévia.', 'info'));
+    if (source.extra !== undefined) {
     if (isRecord(source.extra)) {
+      const rawDef = source.extra.def;
+      const rawMagicDef = source.extra.mDef;
+      const parseBonus = (value: unknown) => typeof value === 'number' ? value : typeof value === 'string' && /^\d+$/.test(value.trim()) ? Number(value) : null;
+      const def = rawDef === undefined ? 0 : parseBonus(rawDef);
+      const magicDef = rawMagicDef === undefined ? 0 : parseBonus(rawMagicDef);
+      const defensePair = `${def}/${magicDef}`;
+      if ((rawDef !== undefined || rawMagicDef !== undefined) && ['0/0', '1/2', '2/1', '3/3', '2/4', '4/2'].includes(defensePair)) {
+        importedDefenseBonus = defensePair as NonNullable<Monster['bonuses']>['defense'];
+      } else if (rawDef !== undefined || rawMagicDef !== undefined) {
+        warnings.push(issue('FULTIMATOR_EXTRA_UNRESOLVED', '/extra', 'Incremento de DEF / DEF M não corresponde a uma opção disponível; valores preservados para revisão.'));
+        if (rawDef !== undefined) addUnmapped('/extra/def', rawDef, unmapped, warnings, budget);
+        if (rawMagicDef !== undefined) addUnmapped('/extra/mDef', rawMagicDef, unmapped, warnings, budget);
+      }
       for (const key of Object.keys(source.extra)) {
         const path = `/extra/${key}`;
+        if ((key === 'def' || key === 'mDef') && importedDefenseBonus) continue;
+        if ((key === 'def' || key === 'mDef') && (rawDef !== undefined || rawMagicDef !== undefined)) continue;
         warnings.push(issue('FULTIMATOR_EXTRA_UNRESOLVED', path, 'Ajuste externo preservado sem aplicação aos cálculos.'));
         addUnmapped(path, source.extra[key], unmapped, warnings, budget);
       }
@@ -470,17 +636,19 @@ function mappedDocument(source: JsonRecord, context: Parameters<ExternalImporter
     conditionImmunities,
     equipment,
     attacks,
-    traits,
+    traits: [],
     actions,
-    spells: [],
+    spells,
     phases,
-    notes: '',
+    notes: sourceNotes,
     sources: [{ title: 'Fultimator (JSON externo)', page: null, notes: null }],
+    ...(importedDefenseBonus ? { bonuses: { defense: importedDefenseBonus, initiative: template.bonuses?.initiative ?? false, precision: template.bonuses?.precision ?? false, magic: template.bonuses?.magic ?? false, extraInitiative: template.bonuses?.extraInitiative ?? 0 } } : {}),
     ...(description !== undefined ? { description } : {}),
+    ...(traitSummary ? { traitSummary } : {}),
     ...(language !== undefined ? { sourceLocale: language } : {}),
     sourceMetadata: { sourceFormat: 'fultimator-json', adapterVersion: fultimatorAdapterVersion, unmapped },
   };
-  return { monsters: [document], warnings, infos };
+  return { monsters: [document], imageDataUrls: [embeddedImage.dataUrl], warnings, infos };
 }
 
 export function importFultimatorJsonV1(source: ExternalImportSource, context: Parameters<ExternalImporter<Monster>['import']>[1]): ImportReport {
