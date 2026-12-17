@@ -3,8 +3,8 @@ mod error;
 mod favorites;
 mod images;
 mod libraries;
-mod monster_projection;
 mod monster_image_storage;
+mod monster_projection;
 mod monster_validation;
 mod monsters;
 #[allow(dead_code)]
