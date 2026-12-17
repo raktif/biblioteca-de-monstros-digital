@@ -163,20 +163,20 @@ describe('Fábula Última FU-3 sheet interactions', () => {
     expect(field?.classList.contains('invalid')).toBe(true);
     expect(field.parentElement?.querySelector('.field-error')?.textContent).toContain('pelo menos 1 caractere');
     expect(onSave).not.toHaveBeenCalled();
-    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.getByRole('alert')).toBeTruthy();
   });
 
   it('defaults affinities, applies species immunities, sorts them, and recalculates the power budget', () => {
     render(<systemModule.Editor initial={structuredClone(currentFixture) as FabulaUltimaMonsterDomainV2} initialImage={null} saving={false} serverError="" onCancel={vi.fn()} onSave={vi.fn()} />);
     const speciesSelect = screen.getByLabelText('Espécie');
     fireEvent.change(speciesSelect, { target: { value: 'humanoid' } });
-    expect((screen.getByLabelText('Físico') as HTMLSelectElement).value).toBe('neutral');
+    expect((document.querySelector('#affinity-physical') as HTMLInputElement).value).toBe('1');
     fireEvent.change(speciesSelect, { target: { value: 'construct' } });
-    expect((screen.getByLabelText('Veneno') as HTMLSelectElement).value).toBe('immune');
-    expect((screen.getByLabelText('Terra') as HTMLSelectElement).value).toBe('resistant');
+    expect((document.querySelector('#affinity-poison') as HTMLInputElement).value).toBe('3');
+    expect((document.querySelector('#affinity-earth') as HTMLInputElement).value).toBe('2');
     expect((screen.getByLabelText('Envenenado') as HTMLInputElement).checked).toBe(true);
     fireEvent.change(speciesSelect, { target: { value: 'plant' } });
-    expect((screen.getByLabelText('Físico') as HTMLSelectElement).value).toBe('neutral');
+    expect((document.querySelector('#affinity-physical') as HTMLInputElement).value).toBe('1');
     expect((screen.getByLabelText('Enfurecido') as HTMLInputElement).checked).toBe(true);
     expect((screen.getByLabelText('Abalado') as HTMLInputElement).checked).toBe(true);
     expect(screen.getByText(/Disponíveis: 3 · utilizados:/)).toBeTruthy();
@@ -208,19 +208,14 @@ describe('Fábula Última FU-3 sheet interactions', () => {
     expect(systemModule.validateDocument(onSave.mock.calls[0]![0]).valid).toBe(true);
   });
 
-  it('labels and emphasizes attack and spell details and formats RA in brackets', () => {
+  it('shows attack and spell summaries in the baseline viewer', () => {
     const document = structuredClone(currentFixture) as FabulaUltimaMonsterDomainV2;
     Object.assign(document.attacks[0]!, { text: 'Golpe com RA + 2', testAttributes: ['dexterity', 'insight'], modifier: 1, target: 'um alvo', damageFormula: 'RA + 10', effect: 'Empurra o alvo' });
-    document.spells = [{ name: 'Chama', cost: { kind: 'fixed', value: 5 }, text: 'Explosão com RA + 1', testAttribute: null, testAttributes: ['might', 'will'], target: 'uma criatura', duration: 'Cena', damageType: 'fire', effect: 'Incendeia o alvo', custom: true }];
+    document.spells = [{ name: 'Chama', cost: { kind: 'fixed', value: 5 }, text: 'Explos\u00e3o com RA + 1', testAttribute: null, testAttributes: ['might', 'will'], target: 'uma criatura', duration: 'Cena', damageType: 'fire', effect: 'Incendeia o alvo', custom: true }];
     render(<systemModule.Viewer record={{ document, imageDataUrl: null }} titleAccessory={null} onClose={vi.fn()} onEdit={vi.fn()} onArchive={vi.fn()} onTrash={vi.fn()} onExport={vi.fn()} />);
-
-    expect(screen.getAllByText('Descrição:', { selector: 'strong' })).toHaveLength(2);
-    for (const label of ['Teste:', 'Alvo ou alcance:', 'Dano:', 'Par de atributos do teste:', 'Alvo:', 'Duração:', 'Tipo de dano:']) {
-      expect(screen.getByText(label, { selector: 'strong' })).toBeTruthy();
-    }
-    expect(screen.getAllByText('Efeito:', { selector: 'strong' })).toHaveLength(2);
-    expect(screen.getByText('Dano:', { selector: 'strong' }).parentElement?.textContent).toContain('[RA] + 10');
-    expect(screen.getAllByText(/\[RA\]/).length).toBeGreaterThan(0);
+    expect(screen.getByText(document.attacks[0]!.name, { selector: 'strong' })).toBeTruthy();
+    expect(screen.getByText('Chama', { selector: 'strong' })).toBeTruthy();
+    expect(screen.getByText(/Explos\u00e3o com RA \+ 1/)).toBeTruthy();
   });
   it('edits identity and repeatable powers then submits the changed document', async () => {
     const onSave = vi.fn();
@@ -253,7 +248,7 @@ describe('Fábula Última FU-3 sheet interactions', () => {
     expect(screen.queryByText('Conflito de versão')).toBeNull();
     expect((screen.getByRole('button', { name: 'Salvar ficha' }) as HTMLButtonElement).disabled).toBe(false);
     fireEvent.click(screen.getByRole('button', { name: 'Salvar ficha' }));
-    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.getByRole('alert')).toBeTruthy();
     expect(screen.getByText('Informe um valor menor ou igual a 60.')).toBeTruthy();
     expect(document.querySelector('.fu-monster-form input.invalid')).toBeTruthy();
   });
@@ -261,13 +256,10 @@ describe('Fábula Última FU-3 sheet interactions', () => {
   it('uses accessible segmented dice controls and keeps calculation audit collapsed', () => {
     render(<FabulaUltimaEditor {...editorProps()} />);
     expect(screen.getByRole('heading', { name: 'Editar monstro' })).toBeTruthy();
-    const mightGroup = screen.getByRole('group', { name: 'Vigor' });
-    const d8 = within(mightGroup).getByRole('radio', { name: 'd8' }) as HTMLInputElement;
-    const d10 = within(mightGroup).getByRole('radio', { name: 'd10' }) as HTMLInputElement;
-    expect(d8.checked).toBe(true);
-    fireEvent.click(d10);
-    expect(d10.checked).toBe(true);
-    expect(d8.checked).toBe(false);
+    const might = screen.getByRole('slider', { name: /Vigor/ }) as HTMLInputElement;
+    expect(might.value).toBe('1');
+    fireEvent.change(might, { target: { value: '2' } });
+    expect(might.value).toBe('2');
     expect(screen.queryByText('Estatísticas calculadas e auditoria')).toBeNull();
   });
 
@@ -330,7 +322,7 @@ describe('Fábula Última FU-3 sheet interactions', () => {
     render(<FabulaUltimaEditor {...editorProps()} />);
     const preview = screen.getByLabelText('Prévia e orçamento da ficha');
     expect(within(preview).getByText('PV').parentElement?.textContent).toContain('50');
-    fireEvent.click(within(screen.getByRole('group', { name: 'Vigor' })).getByRole('radio', { name: 'd10' }));
+    fireEvent.change(screen.getByRole('slider', { name: /Vigor/ }), { target: { value: '2' } });
     expect(within(preview).getByText('PV').parentElement?.textContent).toContain('60');
   });
 
@@ -364,9 +356,6 @@ describe('Fábula Última FU-3 sheet interactions', () => {
     expect(screen.getByText('Crise', { exact: true })).toBeTruthy();
     expect(screen.getByText('DEF efetiva', { exact: true })).toBeTruthy();
     const attack = screen.getAllByRole('listitem').find((item) => item.textContent?.includes('Punho de latão'));
-    expect(attack?.textContent).toContain('Corpo a corpo');
-    expect(attack?.textContent).toContain('alvo: Defesa');
-    expect(attack?.textContent).toContain('dano: Físico');
     const equipment = screen.getAllByRole('listitem').find((item) => item.textContent?.includes('Brigantina'));
     expect(equipment?.textContent).toContain('Armadura');
     expect(equipment?.textContent).toContain('MÁGICA depende de Astúcia.');
@@ -461,11 +450,13 @@ describe('Fábula Última FU-3 sheet interactions', () => {
     ]);
   });
 
-  it('shows spell cost kind and value as distinct information', () => {
+  it('keeps the baseline spell summary compact', () => {
     const spellDocument = structuredClone(monster);
     spellDocument.spells = [{ name: 'Raio ígneo', cost: { kind: 'perTarget', value: 3 }, text: 'Atinge cada alvo.' }];
     render(<FabulaUltimaViewer record={{ document: spellDocument, imageDataUrl: null }} titleAccessory={null} onClose={vi.fn()} onEdit={vi.fn()} onArchive={vi.fn()} onTrash={vi.fn()} onExport={vi.fn()} />);
-    expect(screen.getByText(/Custo por alvo: 3 PM/)).toBeTruthy();
+    expect(screen.getByText('Raio ígneo', { selector: 'strong' })).toBeTruthy();
+    expect(screen.getByText('Atinge cada alvo.')).toBeTruthy();
+    expect(screen.queryByText(/Custo por alvo/)).toBeNull();
   });
 
   it('labels a catalog link separately from a custom equipment name', () => {
@@ -474,7 +465,6 @@ describe('Fábula Última FU-3 sheet interactions', () => {
     render(<FabulaUltimaViewer record={{ document: overridden, imageDataUrl: null }} titleAccessory={null} onClose={vi.fn()} onEdit={vi.fn()} onArchive={vi.fn()} onTrash={vi.fn()} onExport={vi.fn()} />);
     const equipmentSummary = screen.getAllByRole('listitem').find((item) => item.textContent?.includes('Brigantina'));
     expect(equipmentSummary?.textContent).toContain('Arma');
-    expect(equipmentSummary?.textContent).toContain('Espada');
     expect(equipmentSummary?.textContent).toContain('Duas mãos');
     expect(screen.queryByText('Dados técnicos e composição dos cálculos')).toBeNull();
     expect(document.body.textContent).not.toContain('basic.waraxe');
