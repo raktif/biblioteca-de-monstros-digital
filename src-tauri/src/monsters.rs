@@ -4,7 +4,6 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use base64::{Engine as _, engine::general_purpose::STANDARD};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -18,6 +17,10 @@ use crate::{
     database::{AppState, utc_now},
     error::{AppError, AppResult},
     images::{NormalizedLibraryImage, StagedImageChange},
+    monster_image_storage::{
+        main_image_data_url, monster_directory_path, monster_image_path, safe_app_path,
+        thumbnail_data_url,
+    },
     monster_projection::{self, normalize_search, write_projection},
     monster_validation::{canonical_hash, validate_monster},
     systems::MonsterSystemModule,
@@ -1683,43 +1686,6 @@ fn stage_monster_image(
         "thumb.webp",
         image,
     )
-}
-
-fn monster_image_path(id: &str) -> String {
-    format!("{}/main.webp", monster_directory_path(id))
-}
-
-fn monster_directory_path(id: &str) -> String {
-    format!("images/monsters/{id}")
-}
-
-fn thumbnail_data_url(app_data_dir: &Path, image_path: Option<&str>) -> Option<String> {
-    let relative = image_path?
-        .strip_suffix("main.webp")
-        .map(|prefix| format!("{prefix}thumb.webp"))?;
-    let path = safe_app_path(app_data_dir, &relative)?;
-    fs::read(path)
-        .ok()
-        .map(|bytes| format!("data:image/webp;base64,{}", STANDARD.encode(bytes)))
-}
-
-fn main_image_data_url(app_data_dir: &Path, image_path: Option<&str>) -> Option<String> {
-    let path = safe_app_path(app_data_dir, image_path?)?;
-    fs::read(path)
-        .ok()
-        .map(|bytes| format!("data:image/webp;base64,{}", STANDARD.encode(bytes)))
-}
-
-fn safe_app_path(root: &Path, relative: &str) -> Option<PathBuf> {
-    let path = Path::new(relative);
-    if path.is_absolute()
-        || path
-            .components()
-            .any(|component| !matches!(component, std::path::Component::Normal(_)))
-    {
-        return None;
-    }
-    Some(root.join(path))
 }
 
 async fn cleanup_or_enqueue(

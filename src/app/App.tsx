@@ -13,6 +13,7 @@ import { MonsterBrowser } from './MonsterBrowser';
 import { PortableImportWizard } from './PortableImportWizard';
 import { ExternalImportWizard } from './ExternalImportWizard';
 import { CoverCropEditor } from './CoverCropEditor';
+import { ProjectionRecoveryScreen } from './ProjectionRecoveryScreen';
 import type { ImportReport } from '../infrastructure/portable';
 import { exportLibrary, exportMonster, type ExportProgress } from '../portable/package-export';
 import { errorMessage } from './error-message';
@@ -384,7 +385,9 @@ function App({ systems = registeredSystems }: { systems?: readonly RegisteredSys
   }
 
   if (busy && !runtime && !error) return <main className="loading" role="status">Preparando sua biblioteca…</main>;
-  if (runtime?.recoveryRequired) return <main className="startup-error"><section><p className="kicker">RECUPERAÇÃO NECESSÁRIA · SOMENTE LEITURA</p><h1>Não foi possível preparar a pesquisa</h1><p>A projeção local não foi concluída. Seus documentos permanecem preservados; a aplicação está em modo somente leitura.</p>{recoveryFailure && <div className="recovery-diagnostic"><p><strong>Ficha:</strong> {recoveryFailure.monsterId}</p><p><strong>Sistema:</strong> {recoveryFailure.systemCode}</p><p><strong>Erro:</strong> {recoveryFailure.errorCode} — {recoveryFailure.message}</p><p><strong>Correlação:</strong> {recoveryFailure.correlationId}</p><p><strong>Data:</strong> {recoveryFailure.failedAt}</p></div>}<div className="dialog-actions"><button className="primary-button" disabled={busy} onClick={async () => { setBusy(true); try { const result = await retryProjectionBackfill(); setRuntime(result); setRecoveryFailure(result.projectionFailure ?? null); setReadOnly(!!result.recoveryRequired); if (!result.recoveryRequired) { setFavoriteMonsterIds(await initializeFavorites()); await refresh(); } } catch (reason) { setError(errorMessage(reason)); } finally { setBusy(false); } }}>Tentar novamente</button>{runtime.backupAvailable && <button className="secondary-button" disabled={backupOpening} onClick={async () => { setBackupOpening(true); try { await openProjectionBackupFolder(); } catch (reason) { setError(errorMessage(reason)); } finally { setBackupOpening(false); } }}>Abrir pasta de backup</button>}</div>{error && <p role="alert">{error}</p>}</section></main>;
+  if (runtime?.recoveryRequired) return <ProjectionRecoveryScreen runtime={runtime} failure={recoveryFailure} busy={busy} backupOpening={backupOpening} error={error}
+    onRetry={() => { setBusy(true); void retryProjectionBackfill().then(async (result) => { setRuntime(result); setRecoveryFailure(result.projectionFailure ?? null); setReadOnly(!!result.recoveryRequired); if (!result.recoveryRequired) { setFavoriteMonsterIds(await initializeFavorites()); await refresh(); } }).catch((reason: unknown) => setError(errorMessage(reason))).finally(() => setBusy(false)); }}
+    onOpenBackup={() => { setBackupOpening(true); void openProjectionBackupFolder().catch((reason: unknown) => setError(errorMessage(reason))).finally(() => setBackupOpening(false)); }} />;
   if (readOnly) return <main className="startup-error"><section><p className="kicker">ARMAZENAMENTO INDISPONÍVEL</p><h1>Não foi possível abrir seus dados</h1><p>{error}</p><p>A aplicação iniciou em modo somente leitura para proteger os dados existentes. Feche e abra novamente; se o problema continuar, compartilhe o código de correlação com o suporte.</p><button className="secondary-button" onClick={() => window.location.reload()}>Tentar novamente</button></section></main>;
 
   return <div className="app-shell" data-theme={colorMode}>

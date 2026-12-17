@@ -61,7 +61,8 @@ function isRecord(value: unknown): value is JsonRecord {
 
 function safeKey(key: string): boolean {
   const normalized = key.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLocaleLowerCase('en-US').replace(/[^a-z0-9]/g, '');
-  return !privateKeyNames.has(normalized)
+  return !['proto', 'prototype', 'constructor'].includes(normalized)
+    && !privateKeyNames.has(normalized)
     && !/(?:password|passwd|passphrase|secret|credential|token|apikey|authorization|cookie|session|email|phone|mobile|telephone|address|birth(?:date|place)|placeofbirth|dateofbirth|socialsecurity|passport|tax(?:id|number|payer)|nationalid|governmentid|driverslicense|licenseid|nationalinsurance|nino|sin|ssn|cpf|cnpj|residentpermit|voterid|creditcard|paymentcard)/.test(normalized)
     && !/(?:user|account|owner|author|creator|modifier|contact|emergencycontact|nextofkin|person|customer|profile|identity)(?:id|name|email|phone|phonenumber|address|profile|contact|info|details)?$/.test(normalized);
 }
@@ -71,8 +72,7 @@ function shouldRetainUnmapped(path: string): boolean {
     || path === '/weapon/damage'
     || /^\/actions\/\d+\/spCost$/.test(path)
     || path === '/spells'
-    || /^\/spells\/\d+\/mp$/.test(path)
-    || /^\/spells\/\d+\/special\/\d+$/.test(path)
+    || /^\/spells\/\d+(?:\/.*)?$/.test(path)
     || /^\/(?:attacks|weaponattacks)\/\d+(?:\/.*)?$/.test(path)
     || /^\/(?:armor|weapon)(?:\/.*)?$/.test(path)
     || /^\/phases(?:\/.*)?$/.test(path)
