@@ -1,0 +1,7 @@
+# Fábula Ultima functional E2E
+
+Run `pnpm test:e2e:fu` on Windows with Microsoft Edge installed at its default path. The command builds a fresh production bundle before the test serves `dist/`. Set `FU_E2E_BROWSER` to override the Edge executable path or `FU_E2E_VITE_NODE` to choose the Node executable used for Vite preview.
+
+The script starts a temporary Vite server and a headless Edge profile, creates an FU library through the application UI, imports the Orc Hero Fultimator fixture with one intentionally unknown spell field, confirms the preview, opens the public FU Viewer, and reloads the app. It checks that the review notice and original unknown field survive persistence and page reload. It then invokes the Viewer export action, captures the bytes through a test stub for `showSaveFilePicker`, writes a temporary ZIP, creates a second FU library, and imports that ZIP through the public monster import wizard. The round-trip checks the preview, stored `sourceMetadata.unmapped` path and raw value, and Viewer review notice.
+
+The temporary profile, generated source JSON, and exported ZIP are removed after completion. The test exercises browser/localStorage persistence and the actual package import/export code, while stubbing only the operating-system save picker so the flow is repeatable in headless Edge. Native Tauri persistence and failure/cancellation paths remain outside this E2E.

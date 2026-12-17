@@ -123,6 +123,25 @@ describe('Fultimator JSON adapter v1', () => {
     expect(document.sourceMetadata?.unmapped).toContainEqual({ path: '/spells/0/mp', rawJson: JSON.stringify(rawMp) });
   });
 
+  it('preserves unknown spell fields while removing prototype keys from nested source data', () => {
+    const customRule = JSON.parse('{"description":"Retain this rule","__proto__":{"polluted":true},"constructor":"unsafe"}');
+    const report = importFultimatorJsonV1(sourceFor({
+      dataType: 'npc', name: 'Spell Review', lvl: 5, species: 'Humanoid', rank: 'soldier', traits: '',
+      attributes: { might: 8, dexterity: 8, insight: 8, will: 8 },
+      spells: [{ name: 'Arcane Seal', mp: '5', customRule }],
+    }), context);
+    const [document] = report.monsters;
+
+    expect(document.sourceMetadata?.unmapped).toContainEqual({
+      path: '/spells/0/customRule', rawJson: '{"description":"Retain this rule"}',
+    });
+    expect(report.warnings).toContainEqual(expect.objectContaining({
+      code: 'FULTIMATOR_FIELD_UNMAPPED', path: '/spells/0/customRule',
+    }));
+    expect(JSON.stringify(document.sourceMetadata?.unmapped)).not.toContain('polluted');
+    expect(JSON.stringify(document.sourceMetadata?.unmapped)).not.toContain('unsafe');
+  });
+
   it('reports and retains non-text special values in attacks and spells and reports malformed top-level special entries', () => {
     const source = {
       ...original,

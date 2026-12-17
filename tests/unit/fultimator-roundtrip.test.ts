@@ -53,6 +53,8 @@ describe('Fultimator JSON to BMD portable v2 semantic round-trip', () => {
         fileName: 'orc-hero.json', mediaType: 'application/json', bytes: new TextEncoder().encode(JSON.stringify(original)),
       }, { ...context, libraryId: sourceLibrary.id, systemCode: 'fabula_ultima' });
       expect(report.monsters[0]?.attacks).toMatchObject([{ name: 'Waraxe', weaponItemCode: 'basic.waraxe', range: 'melee', targetDefense: 'defense', damageType: 'physical' }]);
+      expect(report.monsters[0]?.attacks[0]?.damageFormula).toBe('RA + 14');
+      expect(report.monsters[0]?.bonuses?.defense).toBe('2/1');
       expect(report.monsters[0]?.actions).toEqual([
         { name: 'Engage', text: 'Designates one person to be tangled with in a melee. If the target attacks anybody else, they receive a -2 penalty to their attacks.' },
         { name: 'Get up!', text: 'Temporarily revives an orc with 5 hp' },
@@ -60,12 +62,12 @@ describe('Fultimator JSON to BMD portable v2 semantic round-trip', () => {
       expect(report.monsters[0]?.sourceMetadata?.unmapped).toEqual(expect.arrayContaining([
         { path: '/actions/0/spCost', rawJson: '"1"' },
         { path: '/extra/init', rawJson: 'true' },
-        { path: '/extra/def', rawJson: '2' },
-        { path: '/extra/mDef', rawJson: '1' },
         { path: '/extra/precision', rawJson: 'true' },
-        { path: '/extra/hp', rawJson: '"0"' },
-        { path: '/weaponattacks/0/weapon/damage', rawJson: '14' },
       ]));
+      const unmapped = report.monsters[0]?.sourceMetadata?.unmapped ?? [];
+      for (const path of ['/extra/def', '/extra/mDef', '/extra/hp', '/weaponattacks/0/weapon/damage']) {
+        expect(unmapped).not.toContainEqual(expect.objectContaining({ path }));
+      }
       expect(report.warnings).toContainEqual(expect.objectContaining({ code: 'FULTIMATOR_SP_COST_UNRESOLVED', path: '/actions/0/spCost' }));
       const saved = await createMonster(sourceLibrary.id, report.monsters[0]!, null, registry);
       const bytes = await buildMonsterPackageFromRecord(saved, registry);

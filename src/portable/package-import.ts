@@ -1,7 +1,7 @@
 import { unzipSync } from 'fflate';
 import { createLibrary, deleteLibraryPermanently, listLibraries, moveLibraryToTrash, type Library } from '../infrastructure/libraries';
 import { createMonster, deleteMonsterPermanently, getMonster, listMonsters, moveMonsterToTrash, setMonsterArchived, type MonsterDocument, type MonsterRecord } from '../infrastructure/monsters';
-import type { ImportInspection, ImportProgress, ImportReport } from '../infrastructure/portable';
+import type { ImportInspection, ImportProgress, ImportReport } from './import-types';
 import { validatePackageInventory, type PackageEntry } from './package-security';
 import { resolveImportedName } from './name-collision';
 import { assertPortableLibrary, assertPortableManifest } from './validation';

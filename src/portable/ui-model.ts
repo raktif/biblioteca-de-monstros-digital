@@ -1,4 +1,4 @@
-import type { ImportInspection, ImportProgress } from '../infrastructure/portable';
+import type { ImportInspection, ImportProgress } from './import-types';
 
 export const phaseLabels: Record<ImportProgress['phase'], string> = { 'validating-package': 'Validando pacote', 'checking-files': 'Verificando arquivos', 'preparing-images': 'Preparando imagens', 'importing-records': 'Importando fichas', finalizing: 'Finalizando', completed: 'Concluído' };
 export type RenamePreview = { sourceName: string; finalName: string; renamed: boolean; status: 'active' | 'archived' };

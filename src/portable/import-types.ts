@@ -1,0 +1,5 @@
+import type { SystemCode } from '../core/systems/system-module';
+
+export type ImportInspection = { packageKind: 'library' | 'monster'; systemCode: SystemCode; schemaKey: string; schemaVersion: number; libraryName: string | null; monsterCount: number; activeCount: number; archivedCount: number; imageCount: number; compressedBytes: number; uncompressedBytes: number; sameZipImportedBefore: boolean; previousImportAt: string | null; warnings: string[]; infos?: string[]; errors: string[]; monstersPreview: Array<{ sourceName: string; finalName: string; status: 'active' | 'archived' }> };
+export type ImportProgress = { phase: 'validating-package' | 'checking-files' | 'preparing-images' | 'importing-records' | 'finalizing' | 'completed'; completed: number | null; total: number | null; percentage?: number; message: string; currentMonsterName?: string | null };
+export type ImportReport = { operationId: string; importedMonsterCount: number; renamedMonsterCount: number; warningCount: number; createdLibraryId: string | null; targetLibraryId: string | null; openedMonsterId: string | null; warnings: string[]; infos?: string[]; importedMonsterIds?: string[] };
