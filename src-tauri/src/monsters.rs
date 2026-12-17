@@ -1986,18 +1986,25 @@ mod tests {
         for (key, value) in expected.as_object().unwrap() {
             document[key] = value.clone();
         }
+        let expected_current = state
+            .registry()
+            .migrate_to_current(document.clone())
+            .unwrap();
 
         let created = super::create_monster(&state, library_id.to_owned(), document, None)
             .await
             .unwrap();
         let id = created.document["id"].as_str().unwrap().to_owned();
         let reloaded = super::get_by_id(&pool, &data_dir.0, &id).await.unwrap();
-        assert_eq!(reloaded.document["actions"], expected["actions"]);
-        assert_eq!(reloaded.document["attacks"], expected["attacks"]);
-        assert_eq!(reloaded.document["equipment"], expected["equipment"]);
+        assert_eq!(reloaded.document["actions"], expected_current["actions"]);
+        assert_eq!(reloaded.document["attacks"], expected_current["attacks"]);
+        assert_eq!(
+            reloaded.document["equipment"],
+            expected_current["equipment"]
+        );
         assert_eq!(
             reloaded.document["sourceMetadata"],
-            expected["sourceMetadata"]
+            expected_current["sourceMetadata"]
         );
         assert_eq!(reloaded.document["rowVersion"], 1);
 

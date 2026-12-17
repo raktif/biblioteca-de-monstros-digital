@@ -39,12 +39,12 @@ O checklist depende de uma build Windows executável e de um ambiente isolado de
 
 ## Proteção da branch UAT — preparação repo-local
 
-O workflow `.github/workflows/ci.yml` agora dispara em pull requests direcionados a `main` e `UAT`; o evento de `push` continua abrangendo todas as branches. O job obrigatório disponível no workflow é `CI / windows` (nome do workflow `CI`, job `windows`). Esta alteração habilita o sinal de CI em PRs para UAT, mas não aplica regras de proteção no GitHub.
+O workflow `.github/workflows/ci.yml` agora dispara em pull requests direcionados a `main` e `UAT`; o evento de `push` continua abrangendo todas as branches. Os jobs disponíveis para bloqueio são `CI / security`, que audita dependências JavaScript e Rust, e `CI / windows`, que executa verificações, testes, build e empacotamento. Esta alteração habilita os sinais de CI em PRs para UAT, mas não aplica regras de proteção no GitHub.
 
 Configuração remota pretendida para `UAT`:
 
 1. Exigir que alterações cheguem por pull request.
-2. Exigir que o check `CI / windows` passe antes de permitir merge.
+2. Exigir que os checks `CI / security` e `CI / windows` passem antes de permitir merge.
 3. Desabilitar bypass normal das regras, sem atores autorizados a ignorar os requisitos; aplicar a opção de não permitir bypass também a administradores.
 
 Estado informado nesta atividade: a branch remota `UAT` estava sem proteção (`protected: false`) e sem rulesets. A aplicação dessas regras requer acesso administrativo à configuração do repositório via GitHub API ou UI, indisponível durante esta atividade. Portanto, a branch permanece sem proteção até que uma pessoa administradora aplique e confirme as regras acima. Nenhuma configuração remota foi alterada.
