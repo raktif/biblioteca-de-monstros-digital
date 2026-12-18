@@ -1,4 +1,5 @@
 use std::{
+    collections::HashSet,
     fs,
     io::{Cursor, Write},
     path::{Path, PathBuf},
@@ -10,10 +11,11 @@ use image::{
     metadata::Cicp,
 };
 use sha2::{Digest, Sha256};
+use sqlx::SqlitePool;
 
 use crate::error::{AppError, AppResult};
 
-const MAX_INPUT_BYTES: usize = 10 * 1024 * 1024;
+const MAX_INPUT_BYTES: usize = 16 * 1024 * 1024;
 const MAX_INPUT_PIXELS: u64 = 40_000_000;
 const MAX_STORED_DIMENSION: u32 = 2048;
 const THUMBNAIL_DIMENSION: u32 = 256;
@@ -58,7 +60,7 @@ impl NormalizedLibraryImage {
         if bytes.is_empty() || bytes.len() > MAX_INPUT_BYTES {
             return Err(AppError::new(
                 "IMAGE_TOO_LARGE",
-                "A imagem deve ter no máximo 10 MiB.",
+                "A imagem deve ter no máximo 16 MiB.",
             ));
         }
 
@@ -140,6 +142,59 @@ impl NormalizedLibraryImage {
     }
 }
 
+pub async fn recover_crash_orphans(pool: &SqlitePool, app_data_dir: &Path) -> AppResult<()> {
+    let library_paths = sqlx::query_scalar::<_, Option<String>>("SELECT image_path FROM libraries")
+        .fetch_all(pool)
+        .await?;
+    let monster_paths = sqlx::query_scalar::<_, Option<String>>("SELECT image_path FROM monsters")
+        .fetch_all(pool)
+        .await?;
+    let library_ids = library_paths
+        .into_iter()
+        .flatten()
+        .filter_map(|path| {
+            path.strip_prefix("images/libraries/")?
+                .split('/')
+                .next()
+                .map(str::to_owned)
+        })
+        .collect::<HashSet<_>>();
+    let monster_ids = monster_paths
+        .into_iter()
+        .flatten()
+        .filter_map(|path| {
+            path.strip_prefix("images/monsters/")?
+                .split('/')
+                .next()
+                .map(str::to_owned)
+        })
+        .collect::<HashSet<_>>();
+    remove_unreferenced_directories(&app_data_dir.join("images/libraries"), &library_ids)?;
+    remove_unreferenced_directories(&app_data_dir.join("images/monsters"), &monster_ids)?;
+    let staging = app_data_dir.join("staging/images");
+    for entry in std::fs::read_dir(staging)? {
+        let entry = entry?;
+        if entry.file_type()?.is_dir() {
+            std::fs::remove_dir_all(entry.path())?;
+        } else if entry.file_type()?.is_file() {
+            std::fs::remove_file(entry.path())?;
+        }
+    }
+    Ok(())
+}
+
+fn remove_unreferenced_directories(root: &Path, referenced: &HashSet<String>) -> AppResult<()> {
+    for entry in std::fs::read_dir(root)? {
+        let entry = entry?;
+        if entry.file_type()?.is_dir()
+            && !referenced.contains(&entry.file_name().to_string_lossy().to_string())
+        {
+            std::fs::remove_dir_all(entry.path())?;
+        }
+    }
+    Ok(())
+}
+
 impl StagedImageChange {
     pub fn stage(
         app_data_dir: &Path,
@@ -179,18 +234,17 @@ impl StagedImageChange {
             new_image_placed: false,
             completed: false,
         };
-        if let Some(image) = image {
-            if let Err(error) = write_synced(&staged.staging_dir.join(main_name), &image.main_bytes)
+        if let Some(image) = image
+            && let Err(error) = write_synced(&staged.staging_dir.join(main_name), &image.main_bytes)
                 .and_then(|()| {
                     write_synced(
                         &staged.staging_dir.join(thumbnail_name),
                         &image.thumbnail_bytes,
                     )
                 })
-            {
-                staged.rollback();
-                return Err(error.into());
-            }
+        {
+            staged.rollback();
+            return Err(error);
         }
 
         Ok(staged)
@@ -233,29 +287,28 @@ impl StagedImageChange {
             }
         }
         self.restore_backup();
-        if let Err(error) = fs::remove_dir_all(&self.staging_dir) {
-            if error.kind() != std::io::ErrorKind::NotFound {
-                log::warn!(
-                    "Falha ao remover staging de imagem ({}): {}",
-                    self.staging_dir.display(),
-                    error.kind()
-                );
-            }
+        if let Err(error) = fs::remove_dir_all(&self.staging_dir)
+            && error.kind() != std::io::ErrorKind::NotFound
+        {
+            log::warn!(
+                "Falha ao remover staging de imagem ({}): {}",
+                self.staging_dir.display(),
+                error.kind()
+            );
         }
         self.completed = !self.new_image_placed && !self.old_image_moved;
     }
 
     pub fn finish(mut self) {
-        if self.old_image_moved {
-            if let Err(error) = fs::remove_dir_all(&self.backup_dir) {
-                if error.kind() != std::io::ErrorKind::NotFound {
-                    log::warn!(
-                        "Falha ao remover backup de capa ({}): {}",
-                        self.backup_dir.display(),
-                        error.kind()
-                    );
-                }
-            }
+        if self.old_image_moved
+            && let Err(error) = fs::remove_dir_all(&self.backup_dir)
+            && error.kind() != std::io::ErrorKind::NotFound
+        {
+            log::warn!(
+                "Falha ao remover backup de capa ({}): {}",
+                self.backup_dir.display(),
+                error.kind()
+            );
         }
         let _ = fs::remove_dir_all(&self.staging_dir);
         self.completed = true;
@@ -263,15 +316,15 @@ impl StagedImageChange {
 
     fn restore_backup(&mut self) {
         if self.old_image_moved {
-            if self.final_dir.exists() {
-                if let Err(error) = fs::remove_dir_all(&self.final_dir) {
-                    log::error!(
-                        "Falha ao preparar restauração de capa ({}): {}",
-                        self.final_dir.display(),
-                        error.kind()
-                    );
-                    return;
-                }
+            if self.final_dir.exists()
+                && let Err(error) = fs::remove_dir_all(&self.final_dir)
+            {
+                log::error!(
+                    "Falha ao preparar restauração de capa ({}): {}",
+                    self.final_dir.display(),
+                    error.kind()
+                );
+                return;
             }
             match fs::rename(&self.backup_dir, &self.final_dir) {
                 Ok(()) => self.old_image_moved = false,
@@ -351,7 +404,7 @@ fn is_animated_webp(bytes: &[u8]) -> bool {
 mod tests {
     use base64::{Engine as _, engine::general_purpose::STANDARD};
     use image::{DynamicImage, ImageFormat};
-    use std::io::Cursor;
+    use std::{fs, io::Cursor, path::Path};
 
     use super::NormalizedLibraryImage;
 
@@ -371,6 +424,26 @@ mod tests {
         assert_eq!(&image.thumbnail_bytes[8..12], b"WEBP");
     }
 
+    #[test]
+    fn image_pipeline_decodes_and_normalizes_embedded_fultimator_sample_images() {
+        let fixtures_dir = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../systems/fabula_ultima/fixtures/fultimator_six");
+        for name in [
+            "cronos.json",
+            "goblin-desert-shooter.json",
+            "goblin-ice.json",
+            "alchemical-golem.json",
+        ] {
+            let fixture = fs::read_to_string(fixtures_dir.join(name)).unwrap();
+            let document: serde_json::Value = serde_json::from_str(&fixture).unwrap();
+            let data_url = document["imgurl"].as_str().unwrap();
+            let image = NormalizedLibraryImage::from_data_url(data_url).unwrap();
+            assert!(image.width > 0, "{name} width");
+            assert!(image.height > 0, "{name} height");
+            assert_eq!(&image.main_bytes[..4], b"RIFF", "{name} main signature");
+            assert_eq!(&image.main_bytes[8..12], b"WEBP", "{name} main format");
+        }
+    }
     #[test]
     fn image_pipeline_rejects_unsupported_data_urls() {
         assert!(

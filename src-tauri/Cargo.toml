@@ -11,6 +11,10 @@ name = "biblioteca_de_monstros_digital_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
 [build-dependencies]
+sha2 = "=0.11.0"
+serde = { version = "=1.0.228" }
+serde_json = "=1.0.157"
+jsonschema = { version = "=0.63.1", default-features = false }
 tauri-build = { version = "=2.7.6", features = [] }
 
 [dependencies]
@@ -20,7 +24,7 @@ jsonschema = { version = "=0.63.1", default-features = false }
 log = "=0.4.29"
 sha2 = "=0.11.0"
 serde = { version = "=1.0.228", features = ["derive"] }
-serde_json = "=1.0.145"
+serde_json = "=1.0.157"
 sqlx = { version = "=0.9.1", default-features = false, features = ["macros", "migrate", "runtime-tokio", "sqlite"] }
 tauri = { version = "=2.12.7", features = [] }
 tauri-plugin-log = "=2.10.2"
@@ -29,4 +33,3 @@ time = { version = "=0.3.47", features = ["formatting", "parsing"] }
 tokio = { version = "=1.49.0", features = ["macros", "rt", "sync", "time"] }
 unicode-normalization = "=0.1.25"
 uuid = { version = "=1.29.3", features = ["v4"] }
-zip = { version = "=9.8.2", default-features = false, features = ["deflate"] }

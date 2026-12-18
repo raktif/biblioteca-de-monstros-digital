@@ -1,0 +1,29 @@
+{
+  "manifestVersion": 1,
+  "code": "fabula_ultima",
+  "displayName": "Fábula Última",
+  "moduleVersion": "0.1.0",
+  "monster": {
+    "schemaKey": "fabula_ultima.monster",
+    "currentSchemaVersion": 2,
+    "supportedSchemaVersions": [1, 2],
+    "contracts": {
+      "1": "contracts/domain/monster-v1.schema.json",
+      "2": "contracts/domain/monster-v2.schema.json"
+    }
+  },
+  "portable": {
+    "readFormatVersions": [2],
+    "writeFormatVersion": 2,
+    "contracts": {
+      "2": {
+        "1": "contracts/portable/v2/monster-data-v1.schema.json",
+        "2": "contracts/portable/v2/monster-data-v2.schema.json"
+      }
+    }
+  },
+  "fixtures": {
+    "validMonster": "fixtures/valid-monster.json",
+    "bySchemaVersion": { "1": "fixtures/valid-monster.json", "2": "fixtures/valid-monster-v2.json" }
+  }
+}

@@ -4,13 +4,34 @@ on:
   push:
     branches: ['**']
   pull_request:
-    branches: [main]
+    branches: [main, UAT]
   workflow_dispatch:
 
 permissions:
   contents: read
 
 jobs:
+  security:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11.29.0
+          run_install: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+      - name: Auditar dependências JavaScript
+        run: pnpm audit --audit-level high
+      - name: Instalar cargo-audit
+        uses: rustsec/actions/cargo-audit-install@1d0b89e904527e962e0423d2add11ea2208817bc
+        with:
+          version: 0.22.2
+      - name: Auditar dependências Rust
+        working-directory: src-tauri
+        run: cargo audit
+
   windows:
     runs-on: windows-latest
     steps:
@@ -31,6 +52,12 @@ jobs:
         run: corepack pnpm install --frozen-lockfile
       - name: Conferir tipos gerados pelos schemas
         run: corepack pnpm schemas:check
+      - name: Conferir registro de sistemas
+        run: corepack pnpm systems:check
+      - name: Conferir contratos portáteis
+        run: corepack pnpm portable:check
+      - name: Conferir fronteiras arquiteturais
+        run: corepack pnpm architecture:check
       - name: Verificar TypeScript
         run: corepack pnpm check
       - name: Executar testes unitários

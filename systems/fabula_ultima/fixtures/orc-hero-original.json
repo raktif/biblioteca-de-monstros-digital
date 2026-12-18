@@ -1,0 +1,81 @@
+{
+  "id": "8R9QeJwrGwVgJDRZeYw3",
+  "publishedAt": 1796653579401,
+  "armor": {
+    "cost": 150,
+    "init": -2,
+    "martial": true,
+    "defbonus": 0,
+    "mdefbonus": 0,
+    "def": 10,
+    "mdef": 0,
+    "name": "Brigandine"
+  },
+  "imgurl": "",
+  "language": "en",
+  "species": "Humanoid",
+  "createdBy": "KG",
+  "attributes": {
+    "might": 10,
+    "dexterity": 8,
+    "will": 8,
+    "insight": 6
+  },
+  "actions": [
+    {
+      "effect": "Designates one person to be tangled with in a melee. If the target attacks anybody else, they receive a -2 penalty to their attacks.",
+      "spCost": "1",
+      "name": "Engage"
+    },
+    {
+      "effect": "Temporarily revives an orc with 5 hp",
+      "name": "Get up!"
+    }
+  ],
+  "lvl": 20,
+  "immunities": {
+    "shaken": true
+  },
+  "rank": "elite",
+  "affinities": {
+    "dark": "rs",
+    "physical": "rs"
+  },
+  "attacks": [],
+  "weaponattacks": [
+    {
+      "weapon": {
+        "damage": 14,
+        "cost": 250,
+        "category": "Heavy",
+        "martial": true,
+        "type": "physical",
+        "att2": "might",
+        "hands": 2,
+        "range": "melee",
+        "prec": 0,
+        "name": "Waraxe",
+        "att1": "might"
+      },
+      "name": "Waraxe",
+      "special": [],
+      "type": "physical"
+    }
+  ],
+  "searchString": ["orc", "hero"],
+  "uid": "m75NPXeazlbcdTlGCPm4QwDBC0X2",
+  "extra": {
+    "init": true,
+    "def": 2,
+    "mDef": 1,
+    "precision": true,
+    "hp": "0"
+  },
+  "villain": "minor",
+  "description": "Pack leader of a roving band of orcs",
+  "traits": "Bold, Commanding, Ruthless",
+  "phases": "1",
+  "published": true,
+  "name": "Orc Hero",
+  "dataType": "npc"
+}

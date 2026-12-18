@@ -1,0 +1,88 @@
+{
+  "id": "11111111-1111-4111-8111-111111111111",
+  "libraryId": "22222222-2222-4222-8222-222222222222",
+  "systemCode": "fabula_ultima",
+  "schemaKey": "fabula_ultima.monster",
+  "schemaVersion": 2,
+  "name": "Guardião de Latão",
+  "status": "active",
+  "image": null,
+  "contentHash": "0000000000000000000000000000000000000000000000000000000000000000",
+  "createdAt": "2026-12-01T10:00:00.000Z",
+  "updatedAt": "2026-12-01T10:00:00.000Z",
+  "species": "construct",
+  "level": 5,
+  "rank": {
+    "kind": "soldier"
+  },
+  "villain": {
+    "kind": "none"
+  },
+  "attributes": {
+    "might": 8,
+    "dexterity": 6,
+    "insight": 6,
+    "will": 8
+  },
+  "affinities": {
+    "physical": "neutral",
+    "air": "neutral",
+    "bolt": "neutral",
+    "dark": "neutral",
+    "earth": "neutral",
+    "fire": "vulnerable",
+    "ice": "neutral",
+    "light": "neutral",
+    "poison": "immune"
+  },
+  "equipment": [
+    {
+      "kind": "armor",
+      "itemCode": "armor.brigandine.v1",
+      "name": "Brigantina",
+      "category": null,
+      "hands": null,
+      "notes": "DEF base 10; iniciativa −2; DEF MÁGICA depende de Astúcia."
+    }
+  ],
+  "attacks": [
+    {
+      "name": "Punho de latão",
+      "range": "melee",
+      "targetDefense": "defense",
+      "damageType": "physical",
+      "condition": null,
+      "text": "Descreva aqui a resolução e os efeitos da ação conforme a mesa.",
+      "testAttributes": null,
+      "modifier": null,
+      "target": null,
+      "damageFormula": null,
+      "effect": null
+    }
+  ],
+  "traits": [],
+  "spells": [],
+  "phases": [
+    {
+      "name": "Fase única",
+      "trigger": null,
+      "changes": null,
+      "text": null
+    }
+  ],
+  "notes": "Fixture estrutural FU-1; sem cálculos derivados.",
+  "sources": [
+    {
+      "title": "Fábula Última",
+      "page": null,
+      "notes": null
+    }
+  ],
+  "legacyTraits": [
+    {
+      "name": "Corpo mecânico",
+      "text": "Texto livre preservado sem interpretação mecânica nesta fase."
+    }
+  ],
+  "powers": []
+}

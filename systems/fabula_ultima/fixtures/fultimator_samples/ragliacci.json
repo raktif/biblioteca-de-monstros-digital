@@ -1,0 +1,106 @@
+{
+  "weaponattacks": [
+    {
+      "name": "Seamless Stitching",
+      "type": "physical",
+      "weapon": {
+        "type": "physical",
+        "att1": "dexterity",
+        "name": "Chain Whip",
+        "prec": 0,
+        "range": "melee",
+        "att2": "dexterity",
+        "martial": false,
+        "hands": 2,
+        "cost": 150,
+        "damage": 8,
+        "category": "Flail"
+      },
+      "special": [
+        "The target becomes slowed until the end of their next turn."
+      ],
+      "flathit": "3",
+      "flatdmg": "3"
+    }
+  ],
+  "imgurl": "",
+  "attributes": {
+    "might": 8,
+    "will": 6,
+    "insight": 12,
+    "dexterity": 12
+  },
+  "traits": "clown, depressed, sad honking noises",
+  "species": "Humanoid",
+  "rank": "champion1",
+  "language": "en",
+  "affinities": {
+    "light": "vu",
+    "dark": "ab"
+  },
+  "armor": {
+    "martial": false,
+    "name": "Combat Tunic",
+    "init": 0,
+    "mdefbonus": 1,
+    "cost": 150,
+    "def": 0,
+    "mdef": 0,
+    "defbonus": 1
+  },
+  "special": [
+    {
+      "name": "Happybreaker ",
+      "effect": "When Ragliacci is in battle, an eight-sectioned Clock called Happybreaker, is in play. Whenever Ragliacci takes a turn, increase the clock by 1. Additionally, whenever any creature rolls a fumble, this clock immediately increases by 1. Whenever a critical success is rolled, immediately reduce the clock by 1.\nWhen this clock fills up, Ragliacci becomes Ragliacci, The Laughing Devil."
+    }
+  ],
+  "immunities": {
+    "dazed": false,
+    "enraged": true
+  },
+  "attacks": [
+    {
+      "itemType": "basic",
+      "attr1": "dexterity",
+      "flatdmg": "1",
+      "range": "melee",
+      "name": "Ragdoll",
+      "special": [],
+      "attr2": "dexterity",
+      "type": "physical",
+      "flathit": "3"
+    }
+  ],
+  "actions": [
+    {
+      "effect": "Once per scene Ragliacci may ignore the entire effects of one action against him",
+      "name": "It's All A Joke",
+      "spCost": "1.5"
+    }
+  ],
+  "lvl": 20,
+  "spells": [
+    {
+      "target": "Self",
+      "name": "Depression Projection",
+      "effect": "Ragliacci may make an illusory duplicate which may only use basic attacks and has 1 hp",
+      "mp": "10",
+      "attr2": "dexterity",
+      "itemType": "spell",
+      "duration": "Scene",
+      "attr1": "dexterity",
+      "maxTargets": 1,
+      "type": "",
+      "damagetype": "physical",
+      "special": [],
+      "range": "melee"
+    }
+  ],
+  "description": "A depressed clown ragdoll sewn together with dark magic",
+  "name": "Ragliacci",
+  "extra": {
+    "def": 4,
+    "mDef": 2
+  },
+  "dataType": "npc"
+}

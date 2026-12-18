@@ -1,0 +1,82 @@
+{
+  "attributes": {
+    "might": 6,
+    "will": 8,
+    "dexterity": 8,
+    "insight": 10
+  },
+  "species": "Beast",
+  "extra": {
+    "init": false,
+    "statusImmunity": 0,
+    "mp": "20",
+    "mDef": 2,
+    "def": 1
+  },
+  "affinities": {
+    "fire": "vu",
+    "ice": "vu",
+    "dark": "rs"
+  },
+  "spells": [
+    {
+      "maxTargets": 3,
+      "name": "War Cry",
+      "attr2": "dexterity",
+      "duration": "Scene",
+      "itemType": "spell",
+      "damagetype": "physical",
+      "target": "Up to three creatures",
+      "attr1": "dexterity",
+      "type": "",
+      "effect": "Until this spell ends, each target gains a +1 bonus to Accuracy Checks.",
+      "mp": "10",
+      "range": "melee",
+      "special": []
+    }
+  ],
+  "name": "Soldier Ant Captain",
+  "description": "The shrewd leader of a Soldier Ant Company, always watching and directing their troops in battle. The intelligence of a Soldier Ant Captain can be the difference between a successful campaign or a failed one.",
+  "traits": "cunning, loyal, stubborn, ambitious",
+  "lvl": 5,
+  "imgurl": "",
+  "attacks": [
+    {
+      "range": "melee",
+      "attr2": "might",
+      "attr1": "dexterity",
+      "itemType": "basic",
+      "type": "physical",
+      "special": [],
+      "name": "Twig Spear"
+    }
+  ],
+  "immunities": {
+    "enraged": false,
+    "poisoned": false,
+    "shaken": false
+  },
+  "language": "en",
+  "actions": [
+    {
+      "effect": "This NPC may use an action and spend 10 Mind Points to choose one ally that is able to hear them. That ally recovers from **dazed** and **shaken** and gains a +3 bonus to the first check they perform during their next turn.",
+      "name": "Advise"
+    },
+    {
+      "effect": "This NPC may use an action and spend 10 Mind Points to choose one ally that is able to hear them. That ally recovers 10 Hit Points and treats their **Might** as being one die size higher until the end of their next turn (up to a maximum of **d12**).",
+      "name": "Inspire"
+    },
+    {
+      "name": "Strategic Command",
+      "effect": "This NPC may use an action and spend 10 Mind Points to choose one ally that is able to hear them and still has **one or more turns to perform** this round. That ally will perform their turn immediately after this NPC's; the first time that ally deals damage during that turn, they deal 10 extra damage."
+    }
+  ],
+  "rank": "elite",
+  "special": [
+    {
+      "name": "Never Surrender!",
+      "effect": "Once per scene, if the Soldier Ant Captain is in **Crisis**, it gains 30 Mind Points at the start of its turn."
+    }
+  ],
+  "dataType": "npc"
+}

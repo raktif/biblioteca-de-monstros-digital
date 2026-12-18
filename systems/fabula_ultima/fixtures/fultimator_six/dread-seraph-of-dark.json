@@ -1,0 +1,90 @@
+{
+    "traits":  "brutal, callous, dogmatic, emotionless.",
+    "rank":  "elite",
+    "lvl":  30,
+    "name":  "DREAD SERAPH of Dark",
+    "attacks":  [
+                    {
+                        "type":  "ice",
+                        "attr1":  "dexterity",
+                        "name":  "Freezing Gavel",
+                        "itemType":  "basic",
+                        "attr2":  "might",
+                        "range":  "melee",
+                        "special":  [
+                                        "If the seraph is in Crisis and this attack was performed during another creatureâ€™s turn, the target stops being affected by all spells with a duration of â€œSceneâ€ that were affecting them and all symbols present on the target are destroyed."
+                                    ]
+                    },
+                    {
+                        "range":  "melee",
+                        "special":  [
+
+                                    ],
+                        "attr2":  "will",
+                        "name":  "Darkening Rend",
+                        "itemType":  "basic",
+                        "extraDamage":  true,
+                        "attr1":  "insight",
+                        "type":  "dark"
+                    }
+                ],
+    "immunities":  {
+
+                   },
+    "affinities":  {
+                       "wind":  "vu",
+                       "dark":  "ab",
+                       "light":  "vu",
+                       "fire":  "vu",
+                       "ice":  "rs"
+                   },
+    "attributes":  {
+                       "dexterity":  8,
+                       "insight":  8,
+                       "will":  8,
+                       "might":  10
+                   },
+    "language":  "en",
+    "imgurl":  "",
+    "extra":  {
+                  "mDef":  2,
+                  "mp":  "10",
+                  "def":  4,
+                  "hp":  "10"
+              },
+    "description":  "Frequently mistaken for an angelic or holy being, the dread seraphâ€™s deceitful appearance might lead some to believe in its summonerâ€™s sanctity or divine approval. These untrue prophets, guardians, and brutal judges are embodiments of callous and mindless dogma.",
+    "species":  "Demon",
+    "spells":  [
+                   {
+                       "mp":  "10",
+                       "special":  [
+
+                                   ],
+                       "target":  "One creature",
+                       "itemType":  "spell",
+                       "range":  "melee",
+                       "type":  "offensive",
+                       "attr2":  "will",
+                       "attr1":  "might",
+                       "duration":  "Instantaneous",
+                       "name":  "Penance Ray",
+                       "damagetype":  "dark",
+                       "effect":  "The seraph deals **ã€HR + 20ã€‘Dark** damage to the target, then the target suffers **shaken**."
+                   }
+               ],
+    "special":  [
+                    {
+                        "effect":  "At the start of each conflict scene, if one or more Villains (or another Seraph) are present on the scene, the seraph must choose one of them as their **ward.**",
+                        "name":  "Angelic Guardian"
+                    },
+                    {
+                        "effect":  "See Core Rulebook, page 307.",
+                        "name":  "Flying"
+                    },
+                    {
+                        "effect":  "After an enemy that is suffering from **shaken hits** the seraphâ€™s **ward** with an attack or offensive spell, the seraph performs a **free attack** with **Freezing Gavel** against that enemy (after that attack or spell has been resolved). Treat the **High Roll** of the Accuracy Check as being 0 when determining damage dealt by this attack.",
+                        "name":  "Penance and Protection"
+                    }
+                ],
+    "dataType":  "npc"
+}

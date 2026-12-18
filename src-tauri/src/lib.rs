@@ -1,12 +1,18 @@
 mod database;
 mod error;
+mod favorites;
 mod images;
 mod libraries;
+mod monster_image_storage;
+mod monster_projection;
 mod monster_validation;
 mod monsters;
-mod package_io;
 #[allow(dead_code)]
 mod portable;
+#[allow(dead_code)]
+mod system_registry;
+#[allow(dead_code)]
+mod systems;
 
 use std::path::PathBuf;
 
@@ -14,19 +20,91 @@ use database::AppState;
 use serde::Serialize;
 use tauri::Manager;
 
+fn migration_backup_available(directory: &std::path::Path) -> bool {
+    std::fs::read_dir(directory).is_ok_and(|entries| {
+        entries.flatten().any(|entry| {
+            entry.file_type().is_ok_and(|kind| kind.is_file())
+                && entry
+                    .file_name()
+                    .to_string_lossy()
+                    .starts_with("library.db.backup-before-migration")
+        })
+    })
+}
+
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct RuntimeInfo {
     environment: &'static str,
     app_version: &'static str,
+    recovery_required: bool,
+    projection_failure: Option<monster_projection::ProjectionFailure>,
+    backup_available: bool,
+    backup_directory: String,
 }
 
 #[tauri::command]
 async fn app_initialize(state: tauri::State<'_, AppState>) -> Result<RuntimeInfo, error::AppError> {
-    state.pool().await?;
+    let pool = state.pool().await?;
+    let projection_status = monster_projection::status(&pool).await?;
+    let backup_directory = state.app_data_dir().join("data");
+    let backup_available = migration_backup_available(&backup_directory);
     Ok(RuntimeInfo {
         environment: "desktop",
         app_version: env!("CARGO_PKG_VERSION"),
+        recovery_required: projection_status.state == "failed",
+        projection_failure: projection_status.failure,
+        backup_available,
+        backup_directory: backup_directory.to_string_lossy().into_owned(),
+    })
+}
+
+#[tauri::command]
+async fn projection_backfill_status(
+    state: tauri::State<'_, AppState>,
+) -> Result<monster_projection::ProjectionBackfillStatus, error::AppError> {
+    let pool = state.pool().await?;
+    monster_projection::status(&pool).await
+}
+
+#[tauri::command]
+async fn projection_backfill_retry(
+    state: tauri::State<'_, AppState>,
+) -> Result<monster_projection::ProjectionBackfillStatus, error::AppError> {
+    let pool = state.pool().await?;
+    let complete = monster_projection::retry(&pool, state.registry()).await?;
+    if !complete {
+        return monster_projection::status(&pool).await;
+    }
+    monster_projection::status(&pool).await
+}
+
+#[tauri::command]
+async fn open_projection_backup_folder(
+    state: tauri::State<'_, AppState>,
+) -> Result<(), error::AppError> {
+    let directory = state.app_data_dir().join("data");
+    if !migration_backup_available(&directory) {
+        return Err(error::AppError::new(
+            "MIGRATION_BACKUP_NOT_FOUND",
+            "A pasta de backup anterior à migração não está disponível.",
+        ));
+    }
+    #[cfg(target_os = "windows")]
+    let result = std::process::Command::new("explorer.exe")
+        .arg(&directory)
+        .spawn();
+    #[cfg(target_os = "macos")]
+    let result = std::process::Command::new("open").arg(&directory).spawn();
+    #[cfg(all(unix, not(target_os = "macos")))]
+    let result = std::process::Command::new("xdg-open")
+        .arg(&directory)
+        .spawn();
+    result.map(|_| ()).map_err(|_| {
+        error::AppError::new(
+            "BACKUP_FOLDER_OPEN_FAILED",
+            "Não foi possível abrir a pasta do backup neste ambiente.",
+        )
     })
 }
 
@@ -60,14 +138,14 @@ pub fn run() {
                 let mut interval = tokio::time::interval_at(start, period);
                 loop {
                     interval.tick().await;
-                    if let Some(state) = app_handle.try_state::<AppState>() {
-                        if let Err(error) = state.run_maintenance().await {
-                            log::error!(
-                                "Manutenção local falhou: {} [{}]",
-                                error.code,
-                                error.correlation_id
-                            );
-                        }
+                    if let Some(state) = app_handle.try_state::<AppState>()
+                        && let Err(error) = state.run_maintenance().await
+                    {
+                        log::error!(
+                            "Manutenção local falhou: {} [{}]",
+                            error.code,
+                            error.correlation_id
+                        );
                     }
                 }
             });
@@ -75,6 +153,13 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             app_initialize,
+            projection_backfill_status,
+            projection_backfill_retry,
+            open_projection_backup_folder,
+            favorites::favorite_legacy_migration_needed,
+            favorites::favorite_import_legacy,
+            favorites::favorite_list,
+            favorites::favorite_set,
             libraries::library_list,
             libraries::library_get,
             libraries::library_create,
@@ -84,8 +169,10 @@ pub fn run() {
             libraries::library_delete_permanently,
             libraries::library_trash_list,
             monsters::monster_list,
+            monsters::monster_export_reference_page,
             monsters::monster_get,
             monsters::monster_create,
+            monsters::portable_import_batch,
             monsters::monster_update,
             monsters::monster_set_archived,
             monsters::monster_move_to_trash,

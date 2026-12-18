@@ -1,0 +1,20 @@
+{
+  "format": "biblioteca-de-monstros-digital.monster",
+  "formatVersion": 2,
+  "kind": "monster",
+  "systemCode": "fixture_system",
+  "schemaKey": "fixture_system.monster",
+  "schemaVersion": 1,
+  "monster": {
+    "name": "Criatura de Teste",
+    "status": "active",
+    "image": null,
+    "data": {
+      "rating": 7,
+      "notes": "texto",
+      "tags": [
+        "alpha"
+      ]
+    }
+  }
+}

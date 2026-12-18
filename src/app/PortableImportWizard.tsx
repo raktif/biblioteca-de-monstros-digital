@@ -3,10 +3,12 @@ import { errorMessage } from './error-message';
 import { cancelImport, importPackageBatch, inspectPackage, type ImportInspection, type ImportProgress, type ImportReport } from '../infrastructure/portable';
 import { buildRenamePreview, phaseLabels } from '../portable/ui-model';
 import { OperationProgressDialog } from './OperationProgressDialog';
+import { systemDescriptors } from '../generated/system-registry';
 
 type Props = { mode: 'library' | 'monster'; targetLibraryId?: string; onCancel: () => void; onCompleted: (report: ImportReport) => void };
 type PackageRow = { id: string; file: File; selected: boolean; inspection?: ImportInspection; planId?: string; error?: string };
 function sizeLabel(bytes: number): string { return bytes < 1024 * 1024 ? `${(bytes / 1024).toFixed(0)} KB` : `${(bytes / 1024 ** 2).toFixed(1)} MB`; }
+function systemName(code: string): string { return systemDescriptors.find((system) => system.code === code)?.displayName ?? code; }
 
 export function PortableImportWizard({ mode, targetLibraryId, onCancel, onCompleted }: Props) {
   const inputRef = useRef<HTMLInputElement>(null);
@@ -41,7 +43,7 @@ export function PortableImportWizard({ mode, targetLibraryId, onCancel, onComple
         plansRef.current.push(result.planId);
         rows.push({ ...item, ...result, selected: true });
       } catch (reason) {
-        rows.push({ ...item, selected: true, error: (reason as { message?: string })?.message ?? 'Não foi possível validar este pacote.' });
+        rows.push({ ...item, selected: true, error: errorMessage(reason, 'Não foi possível validar este pacote.') });
       }
       setProgress({ phase: 'checking-files', completed: index + 1, total: packages.length, message: 'Validando pacotes', currentMonsterName: null });
     }
@@ -87,11 +89,11 @@ export function PortableImportWizard({ mode, targetLibraryId, onCancel, onComple
       <button type="button" className="secondary-button" onClick={() => inputRef.current?.click()} disabled={busy}>Procurar pacotes</button>
     </div>
     {packages.length > 0 && <div className="portable-package-list"><div className="portable-package-actions"><strong>{packages.length} pacote(s)</strong><button type="button" className="secondary-button" disabled={selected.length < 2 || busy} onClick={() => removePackages(selected.map((item) => item.id))}>Remover todos</button></div><div className="portable-package-scroll"><table className="portable-package-table"><thead><tr><th><input type="checkbox" aria-label="Selecionar todos os pacotes" checked={allSelected} onChange={(event) => toggleAll(event.currentTarget.checked)} /></th><th>Pacote</th><th>Conteúdo e validação</th><th>Ação</th></tr></thead><tbody>{packages.map((item) => <tr key={item.id} className={item.error || item.inspection?.packageKind !== mode ? 'has-error' : ''}>
-      <td><input type="checkbox" aria-label={`Selecionar ${item.file.name}`} checked={item.selected} onChange={(event) => togglePackage(item.id, event.currentTarget.checked)} /></td><td><strong>{item.file.name}</strong><small>{sizeLabel(item.file.size)}</small></td><td>{item.error ? <span className="form-error" role="alert">{item.error}</span> : item.inspection ? <><span>{item.inspection.systemCode === 'add2e' ? 'AD&D 2ª Edição' : 'Shadowlords Mini System 3E'} · {item.inspection.monsterCount} monstro(s)</span>{item.inspection.packageKind !== mode && <span className="form-error" role="alert">Tipo de pacote incompatível com este fluxo.</span>}{item.inspection.errors.map((message) => <span className="form-error" role="alert" key={message}>{message}</span>)}</> : <span>Aguardando validação</span>}</td><td><button type="button" className="icon-button package-remove" aria-label={`Remover ${item.file.name}`} title="Remover pacote" disabled={busy} onClick={() => removePackages([item.id])}>🗑</button></td>
+      <td><input type="checkbox" aria-label={`Selecionar ${item.file.name}`} checked={item.selected} onChange={(event) => togglePackage(item.id, event.currentTarget.checked)} /></td><td><strong>{item.file.name}</strong><small>{sizeLabel(item.file.size)}</small></td><td>{item.error ? <span className="form-error" role="alert">{item.error}</span> : item.inspection ? <><span>{systemName(item.inspection.systemCode)} · {item.inspection.monsterCount} monstro(s)</span>{item.inspection.packageKind !== mode && <span className="form-error" role="alert">Tipo de pacote incompatível com este fluxo.</span>}{item.inspection.errors.map((message) => <span className="form-error" role="alert" key={message}>{message}</span>)}{item.inspection.warnings.map((message, index) => <span className="field-hint" role="status" key={`warning-${index}-${message}`}>{message}</span>)}{item.inspection.infos?.map((message, index) => <span className="field-hint" role="status" key={`info-${index}-${message}`}>{message}</span>)}</> : <span>Aguardando validação</span>}</td><td><button type="button" className="icon-button package-remove" aria-label={`Remover ${item.file.name}`} title="Remover pacote" disabled={busy} onClick={() => removePackages([item.id])}>🗑</button></td>
     </tr>)}</tbody></table></div></div>}
     {previews.length > 0 && <div className="portable-preview-table"><table><caption>Prévia dos monstros a importar</caption><thead><tr><th>Pacote</th><th>Nome no pacote</th><th>Nome após importar</th><th>Estado</th></tr></thead><tbody>{previews.map((item, index) => <tr key={`${index}-${item.fileName}-${item.sourceName}`}><td>{item.fileName}</td><td>{item.sourceName}</td><td>{item.finalName}</td><td>{item.status === 'archived' ? 'Arquivado' : 'Ativo'}</td></tr>)}</tbody></table></div>}
     {progress && !busy && <p className="portable-progress" role="status" aria-live="polite">{phaseLabels[progress.phase]}</p>}{error && <p className="form-error" role="alert">{error}</p>}
     <div className="dialog-actions"><button type="button" className="secondary-button" onClick={onCancel} disabled={busy}>Cancelar</button>{!packages.some((item) => item.inspection) ? <button type="button" className="primary-button" onClick={() => void inspect()} disabled={!packages.length || packages.some((item) => item.error) || busy}>Validar pacotes</button> : <button type="button" className="primary-button" onClick={() => void execute()} disabled={!canImport || busy}>Importar {selected.length} pacote(s)</button>}</div>
-    {busy && progress && <OperationProgressDialog operation="importação" currentMonsterName={progress.currentMonsterName ?? null} completed={progress.completed ?? 0} total={progress.total ?? 0} message={progress.message} unit={progress.phase === 'checking-files' ? 'pacotes' : 'monstros'} />}
+    {busy && progress && <OperationProgressDialog operation="importação" currentMonsterName={progress.currentMonsterName ?? null} completed={progress.completed ?? 0} total={progress.total ?? 0} percentage={progress.percentage} message={progress.message} unit={progress.phase === 'checking-files' ? 'pacotes' : 'monstros'} />}
   </section>;
 }

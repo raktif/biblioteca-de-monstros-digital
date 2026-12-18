@@ -1,0 +1,172 @@
+[
+  {
+    "viewport": "1366x768",
+    "filename": "1366x768-viewer.png",
+    "width": 1366,
+    "height": 768,
+    "scrollWidth": 1366,
+    "bodyScrollWidth": 1366,
+    "title": "GUARDIÃO DE LATÃO\n\nNível 5 ◆ Construto",
+    "statColumns": 10,
+    "overflow": false
+  },
+  {
+    "viewport": "1920x1080",
+    "filename": "1920x1080-viewer.png",
+    "width": 1920,
+    "height": 1080,
+    "scrollWidth": 1920,
+    "bodyScrollWidth": 1920,
+    "title": "GUARDIÃO DE LATÃO\n\nNível 5 ◆ Construto",
+    "statColumns": 10,
+    "overflow": false
+  },
+  {
+    "viewport": "1024x768",
+    "filename": "1024x768-viewer.png",
+    "width": 1024,
+    "height": 768,
+    "scrollWidth": 1024,
+    "bodyScrollWidth": 1024,
+    "title": "GUARDIÃO DE LATÃO\n\nNível 5 ◆ Construto",
+    "statColumns": 5,
+    "overflow": false
+  },
+  {
+    "viewport": "768x1024",
+    "filename": "768x1024-viewer.png",
+    "width": 768,
+    "height": 1024,
+    "scrollWidth": 768,
+    "bodyScrollWidth": 768,
+    "title": "GUARDIÃO DE LATÃO\n\nNível 5 ◆ Construto",
+    "statColumns": 5,
+    "overflow": false
+  },
+  {
+    "viewport": "390x844",
+    "filename": "390x844-viewer.png",
+    "width": 390,
+    "height": 844,
+    "scrollWidth": 390,
+    "bodyScrollWidth": 390,
+    "title": "GUARDIÃO DE LATÃO\n\nNível 5 ◆ Construto",
+    "statColumns": 4,
+    "overflow": false
+  },
+  {
+    "viewport": "1366x768 physical, 200% equivalent CSS viewport",
+    "filename": "1366x768-zoom-200-viewer.png",
+    "innerWidth": 683,
+    "innerHeight": 384,
+    "dpr": 2,
+    "scrollWidth": 683,
+    "bodyScrollWidth": 683,
+    "statColumns": 5,
+    "overflow": false
+  },
+  {
+    "viewport": "1366x768",
+    "filename": "1366x768-imported-spell-review-notice.png",
+    "reviewNotice": "Há feitiços importados preservados sem interpretação mecânica. Revise os dados de origem antes de usá-los como regras.",
+    "scrollY": 0,
+    "scrollWidth": 1366,
+    "overflow": false
+  },
+  {
+    "viewport": "1366x768",
+    "filename": "1366x768-lightbox-open.png",
+    "lightboxOpen": true,
+    "scrollWidth": 1366,
+    "overflow": false
+  },
+  {
+    "viewport": "390x844",
+    "filename": "390x844-lightbox-open.png",
+    "lightboxOpen": true,
+    "scrollWidth": 390,
+    "overflow": false
+  },
+  {
+    "viewport": "390x844",
+    "filename": "390x844-viewer-no-image-long-description.png",
+    "width": 390,
+    "scrollWidth": 390,
+    "overflow": false
+  },
+  {
+    "viewport": "1366x768",
+    "filename": "1366x768-editor.png",
+    "width": 1366,
+    "height": 768,
+    "scrollWidth": 1366,
+    "bodyScrollWidth": 1366,
+    "formColumns": "566.266px 407.734px",
+    "uploadFieldGridColumn": "1 / -1",
+    "uploadFieldWidth": 528.265625,
+    "uploadInputWidth": 528.265625,
+    "overflow": false
+  },
+  {
+    "viewport": "1920x1080",
+    "filename": "1920x1080-editor.png",
+    "width": 1920,
+    "height": 1080,
+    "scrollWidth": 1920,
+    "bodyScrollWidth": 1920,
+    "formColumns": "566.266px 407.734px",
+    "uploadFieldGridColumn": "1 / -1",
+    "uploadFieldWidth": 528.265625,
+    "uploadInputWidth": 528.265625,
+    "overflow": false
+  },
+  {
+    "viewport": "1024x768",
+    "filename": "1024x768-editor.png",
+    "width": 1024,
+    "height": 768,
+    "scrollWidth": 1024,
+    "bodyScrollWidth": 1024,
+    "formColumns": "927.094px",
+    "uploadFieldGridColumn": "1 / -1",
+    "uploadFieldWidth": 889.09375,
+    "uploadInputWidth": 889.09375,
+    "overflow": false
+  },
+  {
+    "viewport": "768x1024",
+    "filename": "768x1024-editor.png",
+    "width": 768,
+    "height": 1024,
+    "scrollWidth": 768,
+    "bodyScrollWidth": 768,
+    "formColumns": "691.562px",
+    "uploadFieldGridColumn": "1 / -1",
+    "uploadFieldWidth": 653.5625,
+    "uploadInputWidth": 653.5625,
+    "overflow": false
+  },
+  {
+    "viewport": "390x844",
+    "filename": "390x844-editor.png",
+    "width": 390,
+    "height": 844,
+    "scrollWidth": 390,
+    "bodyScrollWidth": 390,
+    "formColumns": "339px",
+    "uploadFieldGridColumn": "1 / -1",
+    "uploadFieldWidth": 313,
+    "uploadInputWidth": 313,
+    "overflow": false
+  },
+  {
+    "viewport": "1366x768 physical, 200% equivalent CSS viewport",
+    "filename": "1366x768-zoom-200-editor.png",
+    "innerWidth": 683,
+    "innerHeight": 384,
+    "dpr": 2,
+    "scrollWidth": 683,
+    "bodyScrollWidth": 683,
+    "overflow": false
+  }
+]

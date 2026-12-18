@@ -1,6 +1,8 @@
 import { invoke, isTauri } from '@tauri-apps/api/core';
+import { systemDescriptors } from '../generated/system-registry';
+import type { SystemCode } from '../core/systems/system-module';
 
-export type SystemCode = 'add2e' | 'shadowlords3e';
+export type { SystemCode } from '../core/systems/system-module';
 
 export interface Library {
   id: string;
@@ -29,27 +31,48 @@ interface LibraryInput {
 
 const STORAGE_KEY = 'bmd.stage2.libraries';
 let memoryLibraries: Library[] = [];
+let preferMemoryLibraries = false;
 
 function readBrowserLibraries(): Library[] {
+  if (preferMemoryLibraries) return memoryLibraries;
   try {
-    const value = globalThis.localStorage?.getItem(STORAGE_KEY);
-    return value ? (JSON.parse(value) as Library[]).map((item) => ({ ...item, cropX: item.cropX ?? 50, cropY: item.cropY ?? 50 })) : memoryLibraries;
+    const storage = globalThis.localStorage;
+    if (!storage) return memoryLibraries;
+    const value = storage.getItem(STORAGE_KEY);
+    if (!value) return memoryLibraries;
+    memoryLibraries = (JSON.parse(value) as Library[]).map((item) => ({ ...item, cropX: item.cropX ?? 50, cropY: item.cropY ?? 50 }));
+    return memoryLibraries;
   } catch {
+    preferMemoryLibraries = true;
     return memoryLibraries;
   }
+}
+
+/** Resolves an active browser library through the adapter's storage source. */
+export function resolveActiveBrowserLibrary(id: string): Pick<Library, 'id' | 'systemCode'> | null {
+  const library = readBrowserLibraries().find((item) => item.id === id);
+  if (!library || library.deletedAt) return null;
+  return { id: library.id, systemCode: library.systemCode };
 }
 
 function writeBrowserLibraries(libraries: Library[]): void {
   memoryLibraries = libraries;
   try {
-    globalThis.localStorage?.setItem(STORAGE_KEY, JSON.stringify(libraries));
+    const storage = globalThis.localStorage;
+    if (!storage) {
+      preferMemoryLibraries = true;
+      return;
+    }
+    storage.setItem(STORAGE_KEY, JSON.stringify(libraries));
+    preferMemoryLibraries = false;
   } catch {
+    preferMemoryLibraries = true;
     // Vitest and restricted browser contexts use the in-memory fallback.
   }
 }
 
 function browserSystemName(code: SystemCode): string {
-  return code === 'add2e' ? 'AD&D 2ª Edição' : 'Shadowlords Mini System 3E';
+  return systemDescriptors.find((descriptor) => descriptor.code === code)?.displayName ?? code;
 }
 
 function browserSortName(name: string): string {
@@ -75,6 +98,11 @@ function browserCreate(input: LibraryInput): Library {
 
 export async function listLibraries(): Promise<Library[]> {
   return isTauri() ? invoke<Library[]>('library_list') : sortLibraries(readBrowserLibraries().filter((item) => !item.deletedAt));
+}
+
+/** Resolves an active browser-adapter library from the same storage fallback used by list/create. */
+export function getActiveBrowserLibrary(id: string): Library | null {
+  return readBrowserLibraries().find((item) => item.id === id && !item.deletedAt) ?? null;
 }
 
 export function updateBrowserLibraryMonsterCounts(id: string, activeMonsterCount: number, totalMonsterCount: number): void {

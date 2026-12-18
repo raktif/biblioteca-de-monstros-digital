@@ -1,0 +1,108 @@
+{
+  "extra": {
+    "def": 3,
+    "mDef": 3
+  },
+  "rank": "champion3",
+  "species": "Elemental",
+  "lvl": 30,
+  "spells": [
+    {
+      "type": "",
+      "attr1": "dexterity",
+      "target": "Special",
+      "name": "Sunbeam",
+      "effect": "The Solar Hawk deals 30 points of **Light** damage to all targets it can see. Every enemy that loses 30 or more hit points from this attack is **dazed** and cannot see any other creature until the end of their next turn.",
+      "attr2": "dexterity",
+      "mp": "30",
+      "special": [],
+      "range": "melee",
+      "itemType": "spell",
+      "duration": "Instantaneous",
+      "damagetype": "light"
+    },
+    {
+      "type": "offensive",
+      "maxTargets": 1,
+      "duration": "Instantaneous",
+      "itemType": "spell",
+      "attr1": "insight",
+      "name": "Refractive Laser",
+      "target": "One creature",
+      "mp": "20",
+      "effect": "You deal **【HR + 25】 light** damage to the target. This damage cannot be reduced by any effect and ignores Resistances and Immunities.",
+      "attr2": "will",
+      "special": [],
+      "damagetype": "light"
+    }
+  ],
+  "affinities": {
+    "wind": "rs",
+    "dark": "vu",
+    "light": "ab",
+    "poison": "im",
+    "earth": "vu"
+  },
+  "attributes": {
+    "might": 6,
+    "will": 10,
+    "dexterity": 10,
+    "insight": 8
+  },
+  "language": "en",
+  "weaponattacks": [],
+  "name": "Solar Hawk",
+  "immunities": {
+    "poisoned": true
+  },
+  "traits": "ageless, curious, inscrutable, cunning",
+  "description": "Ruler of the northern sands of the Tenera desert, the Solar Hawk guards its secrets jealously - though who or what set it to this task is a mystery.",
+  "actions": [
+    {
+      "name": "Ascend",
+      "effect": "The Solar Hawk may use an action to rise towards the sky. If she does, she cannot lose the benefits of the **Flying** Skill (see below) until she performs **Shining Talons** and her next attack with **Shining Talons** deals 5 extra damage."
+    },
+    {
+      "effect": "So long as the Solar Hawk is in direct sunlight, it can use an action to gain a +3 bonus to its next **Accuracy or Magic Check**.",
+      "name": "Solar Powered"
+    }
+  ],
+  "imgurl": "",
+  "attacks": [
+    {
+      "itemType": "basic",
+      "range": "melee",
+      "attr2": "will",
+      "attr1": "dexterity",
+      "name": "Normal Attack - Shining Talons",
+      "type": "physical",
+      "special": [],
+      "extraDamage": true
+    },
+    {
+      "extraDamage": false,
+      "special": [
+        "This attack has **multi (2)**."
+      ],
+      "itemType": "basic",
+      "type": "fire",
+      "range": "distance",
+      "name": "Strong Attack - Blazing Featherstorm",
+      "attr2": "insight",
+      "attr1": "dexterity"
+    }
+  ],
+  "notes": [
+    {
+      "name": "Tactics",
+      "effect": "Odd: Refractive Laser (if able) OR Blazing Featherstorm -> Shining Talons -> Ascend\nEven: Sunbeam -> Shining Talons -> Solar Powered"
+    }
+  ],
+  "special": [
+    {
+      "effect": "Cannot be targeted by melee attacks unless it is in **Crisis**. When hit by a damage type it is vulnerable to, loses **flying** until the end of the round.",
+      "name": "Flying"
+    }
+  ],
+  "dataType": "npc"
+}

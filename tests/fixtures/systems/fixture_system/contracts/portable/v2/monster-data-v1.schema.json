@@ -1,0 +1,12 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://biblioteca-de-monstros-digital.local/schemas/fixture_system/portable/v2/monster-data-v1.schema.json",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["rating", "notes", "tags"],
+  "properties": {
+    "rating": { "type": "integer", "minimum": 0, "maximum": 100 },
+    "notes": { "type": "string" },
+    "tags": { "type": "array", "items": { "type": "string", "minLength": 1 }, "uniqueItems": true }
+  }
+}

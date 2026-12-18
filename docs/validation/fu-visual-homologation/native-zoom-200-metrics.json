@@ -1,0 +1,112 @@
+{
+  "runtime": "Tauri dev + Edge WebView2 in the real user profile",
+  "zoom": {
+    "method": "Tauri WebView2 native ZoomFactor 2 via set_webview_zoom; temporary ACL overlay only",
+    "factor": 2,
+    "innerWidth": 683,
+    "innerHeight": 384,
+    "devicePixelRatio": 2,
+    "visualViewportScale": 1,
+    "visualViewportWidth": 683
+  },
+  "window": {
+    "configured": "1366x768",
+    "left": 190,
+    "top": 213,
+    "width": 1366,
+    "height": 768,
+    "windowState": "normal"
+  },
+  "appDataDirectory": "C:\\Users\\lsilfern\\AppData\\Roaming\\br.com.bibliotecademonstros.digital\\data",
+  "library": {
+    "id": "72a7e5ab-5cfe-44bd-b681-2d02156aa9a6",
+    "name": "Teste dev",
+    "systemCode": "fabula_ultima",
+    "activeMonsterCount": 1,
+    "totalMonsterCount": 1
+  },
+  "monster": {
+    "id": "ad9f398f-7bf0-48a3-a7f4-72d5451d73f0",
+    "name": "Teste visual nativo 200%",
+    "libraryId": "72a7e5ab-5cfe-44bd-b681-2d02156aa9a6",
+    "schemaVersion": 2
+  },
+  "persistedImage": {
+    "confirmedBy": "monster_get",
+    "dataUrlPresent": true,
+    "documentMetadata": {
+      "height": 185,
+      "mediaType": "image/webp",
+      "path": "images/monsters/ad9f398f-7bf0-48a3-a7f4-72d5451d73f0/main.webp",
+      "sha256": "0bcd3e9133a5ff7e755704837ca080193f2b30fe33c8f7cc0854bc1c5439d78f",
+      "width": 165
+    }
+  },
+  "viewer": {
+    "surface": "viewer",
+    "innerWidth": 683,
+    "innerHeight": 384,
+    "outerWidth": 1366,
+    "outerHeight": 768,
+    "devicePixelRatio": 2,
+    "visualViewportScale": 1,
+    "visualViewportWidth": 683,
+    "documentScrollWidth": 683,
+    "documentScrollHeight": 1346,
+    "bodyScrollWidth": 683,
+    "horizontalOverflow": false,
+    "titleRight": 657.5,
+    "imageWidth": 140.6875,
+    "formRight": null,
+    "clippedKeyContent": false
+  },
+  "editor": {
+    "surface": "editor",
+    "innerWidth": 683,
+    "innerHeight": 384,
+    "outerWidth": 1366,
+    "outerHeight": 768,
+    "devicePixelRatio": 2,
+    "visualViewportScale": 1,
+    "visualViewportWidth": 683,
+    "documentScrollWidth": 683,
+    "documentScrollHeight": 1346,
+    "bodyScrollWidth": 683,
+    "horizontalOverflow": false,
+    "titleRight": 657.5,
+    "imageWidth": 140.6875,
+    "formRight": 648.1875,
+    "clippedKeyContent": false
+  },
+  "editorSaveStatus": {
+    "text": "Salvar ficha",
+    "disabled": false,
+    "formPresent": true
+  },
+  "lightbox": {
+    "innerWidth": 683,
+    "innerHeight": 384,
+    "devicePixelRatio": 2,
+    "visualViewportScale": 1,
+    "documentScrollWidth": 683,
+    "horizontalOverflow": false,
+    "dialog": {
+      "left": 24,
+      "right": 659,
+      "top": 40,
+      "bottom": 344,
+      "width": 635
+    },
+    "image": {
+      "left": 259,
+      "right": 424,
+      "top": 99.5,
+      "bottom": 284.5,
+      "width": 165,
+      "height": 185,
+      "naturalWidth": 165,
+      "naturalHeight": 185
+    },
+    "contained": true
+  }
+}

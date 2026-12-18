@@ -1,0 +1,95 @@
+{
+    "special":  [
+                    {
+                        "name":  "Boiling Blood",
+                        "effect":  "After an enemy ****hits**** Ira with a ****melee**** attack, after that attack has been resolved, Ira deals 10 ****fire**** damage to that enemy."
+                    }
+                ],
+    "extra":  {
+                  "statusImmunity":  2,
+                  "mDef":  0,
+                  "def":  0,
+                  "magic":  false,
+                  "mp":  "10"
+              },
+    "species":  "Demon",
+    "spells":  [
+                   {
+                       "target":  "Special",
+                       "range":  "melee",
+                       "name":  "Day Of Wrath",
+                       "attr2":  "dexterity",
+                       "special":  [
+
+                                   ],
+                       "mp":  "40",
+                       "duration":  "Instantaneous",
+                       "damagetype":  "physical",
+                       "type":  "",
+                       "itemType":  "spell",
+                       "effect":  "Ira chooses any number of creatures it can see; each of them suffers 40 ****fire**** damage. This damage ignores Resistances and Immunities.",
+                       "attr1":  "dexterity"
+                   },
+                   {
+                       "attr2":  "insight",
+                       "duration":  "Scene",
+                       "range":  "melee",
+                       "name":  "Fuel To The Fire",
+                       "effect":  "Until this spell ends, the target suffers 5 extra damage from all sources that deal ****fire**** damage.",
+                       "special":  [
+
+                                   ],
+                       "target":  "One creature",
+                       "type":  "offensive",
+                       "damagetype":  "physical",
+                       "itemType":  "spell",
+                       "mp":  "10",
+                       "attr1":  "might"
+                   }
+               ],
+    "imgurl":  "",
+    "immunities":  {
+
+                   },
+    "lvl":  40,
+    "language":  "en",
+    "description":  "A demon born from the wrathful desires of humanity.",
+    "attacks":  [
+                    {
+                        "attr2":  "insight",
+                        "range":  "distance",
+                        "type":  "dark",
+                        "name":  "Sigil Of Wrath",
+                        "itemType":  "basic",
+                        "special":  [
+                                        "When this attack causes an enemy to lose Hit Points, that enemy becomes ****branded****. Damage dealt to a ****branded**** creature ignores Resistances. A creature stops being ****branded**** when they recover any amount of Hit Points, or at the end of the scene. This attack targets Magic Defense."
+                                    ],
+                        "attr1":  "might"
+                    }
+                ],
+    "weaponattacks":  [
+
+                      ],
+    "affinities":  {
+                       "fire":  "im",
+                       "dark":  "im",
+                       "poison":  "im",
+                       "light":  "vu"
+                   },
+    "tags":  [
+                 {
+                     "name":  "UNFINISHED"
+                 }
+             ],
+    "attributes":  {
+                       "insight":  8,
+                       "dexterity":  8,
+                       "will":  8,
+                       "might":  8
+                   },
+    "rank":  "champion3",
+    "name":  "Ira",
+    "traits":  "Violent, irrational",
+    "villain":  "",
+    "dataType":  "npc"
+}

@@ -1,0 +1,15 @@
+{
+  "valid/add2e-monster-with-image-v2.zip": "ACCEPT",
+  "valid/add2e-library-two-monsters-v2.zip": "ACCEPT",
+  "valid/shadowlords3e-monster-v2.zip": "ACCEPT",
+  "valid/fixture-system-monster-v2.zip": "ACCEPT only with injected fixture_system registry",
+  "invalid/unknown-system-v2.zip": "PACKAGE_SYSTEM_UNAVAILABLE",
+  "invalid/path-traversal-v2.zip": "PACKAGE_PATH_UNSAFE",
+  "invalid/unlisted-extra-v2.zip": "PACKAGE_FILE_UNLISTED",
+  "invalid/hash-mismatch-v2.zip": "PACKAGE_HASH_MISMATCH",
+  "invalid/unsupported-schema-version-v2.zip": "PACKAGE_SCHEMA_VERSION_UNSUPPORTED",
+  "invalid/missing-file-v2.zip": "PACKAGE_FILE_MISSING",
+  "invalid/malformed-v2.zip": "PACKAGE_ZIP_INVALID",
+  "invalid/invalid-image-v2.zip": "PACKAGE_IMAGE_INVALID",
+  "invalid/duplicate-path-v2.zip": "PACKAGE_DUPLICATE_PATH"
+}

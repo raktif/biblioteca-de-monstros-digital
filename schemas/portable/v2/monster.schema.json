@@ -1,0 +1,68 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://biblioteca-de-monstros-digital.local/schemas/portable/v2/monster.schema.json",
+  "title": "Envelope portátil genérico de monstro BMD v2",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "format",
+    "formatVersion",
+    "kind",
+    "systemCode",
+    "schemaKey",
+    "schemaVersion",
+    "monster"
+  ],
+  "properties": {
+    "format": {
+      "const": "biblioteca-de-monstros-digital.monster"
+    },
+    "formatVersion": {
+      "const": 2
+    },
+    "kind": {
+      "const": "monster"
+    },
+    "systemCode": {
+      "$ref": "common.schema.json#/$defs/systemCode"
+    },
+    "schemaKey": {
+      "$ref": "common.schema.json#/$defs/schemaKey"
+    },
+    "schemaVersion": {
+      "$ref": "common.schema.json#/$defs/schemaVersion"
+    },
+    "monster": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "status",
+        "image",
+        "data"
+      ],
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "pattern": ".*\\S.*"
+        },
+        "status": {
+          "$ref": "common.schema.json#/$defs/status"
+        },
+        "image": {
+          "oneOf": [
+            {
+              "$ref": "common.schema.json#/$defs/imageRef"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "data": {}
+      }
+    }
+  }
+}
